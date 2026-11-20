@@ -1,0 +1,91 @@
+package tools
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/crypto/blake2b"
+	"golang.org/x/crypto/sha3"
+)
+
+var allAlgorithms = []string{"sha256", "sha512", "keccak256", "blake2b256"}
+
+type hashArgs struct {
+	Data       string   `json:"data" jsonschema:"description=data to hash"`
+	Encoding   string   `json:"encoding,omitempty" jsonschema:"description=encoding of data if binary: hex or base64"`
+	Algorithms []string `json:"algorithms,omitempty" jsonschema:"description=subset of [sha256, sha512, keccak256, blake2b256]; defaults to all four"`
+}
+
+func handleHash(_ context.Context, _ *mcp.CallToolRequest, args hashArgs) (*mcp.CallToolResult, any, error) {
+	dataBytes, err := decodeData(args.Data, args.Encoding)
+	if err != nil {
+		return errResult(fmt.Sprintf("invalid data: %v", err))
+	}
+
+	algs := args.Algorithms
+	if len(algs) == 0 {
+		algs = allAlgorithms
+	}
+
+	result := map[string]any{}
+	for _, alg := range algs {
+		digest, err := hashData(dataBytes, alg)
+		if err != nil {
+			return errResult(err.Error())
+		}
+		result[alg] = hex.EncodeToString(digest)
+	}
+
+	return textResult(result)
+}
+
+// hashData hashes b with the named algorithm and returns the digest bytes.
+func hashData(b []byte, algorithm string) ([]byte, error) {
+	switch algorithm {
+	case "sha256":
+		d := sha256.Sum256(b)
+		return d[:], nil
+	case "sha384":
+		d := sha512.Sum384(b)
+		return d[:], nil
+	case "sha512":
+		d := sha512.Sum512(b)
+		return d[:], nil
+	case "keccak256":
+		h := sha3.NewLegacyKeccak256()
+		h.Write(b)
+		return h.Sum(nil), nil
+	case "blake2b256":
+		h, err := blake2b.New256(nil)
+		if err != nil {
+			return nil, fmt.Errorf("blake2b256: %w", err)
+		}
+		h.Write(b)
+		return h.Sum(nil), nil
+	default:
+		return nil, fmt.Errorf("unknown hash algorithm %q: use sha256, sha384, sha512, keccak256, or blake2b256", algorithm)
+	}
+}
+
+// hashBytes is a convenience wrapper for fingerprinting.
+func hashBytes(b []byte, algorithm string) []byte {
+	d, _ := hashData(b, algorithm)
+	return d
+}
+
+
+func encodeBase64(b []byte) string {
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func registerHash(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "hash",
+		Description: "Hash data using sha256, sha512, keccak256 (Ethereum-compatible), and/or blake2b256. All outputs are lowercase hex.",
+	}, handleHash)
+}
