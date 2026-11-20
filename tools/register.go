@@ -5,4 +5,5 @@ import "github.com/modelcontextprotocol/go-sdk/mcp"
 // Register registers each tool in the package into the MCP server.
 func Register(s *mcp.Server) {
 	registerJWT(s)
+	registerJWKS(s)
 }

@@ -1,9 +1,12 @@
 package tools
 
 import (
+	"bytes"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +27,18 @@ func errResult(msg string) (*mcp.CallToolResult, any, error) {
 		IsError: true,
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, nil, nil
+}
+
+func marshalPublicKey(raw any) (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(raw)
+	if err != nil {
+		return "", fmt.Errorf("unsupported key type %T: %w", raw, err)
+	}
+	var buf bytes.Buffer
+	if err := pem.Encode(&buf, &pem.Block{Type: "PUBLIC KEY", Bytes: der}); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }
 
 func decodeData(data, encoding string) ([]byte, error) {
