@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
 	"fmt"
@@ -55,6 +56,9 @@ func handleHash(_ context.Context, _ *mcp.CallToolRequest, args hashArgs) (*mcp.
 // hashData hashes b with the named algorithm and returns the digest bytes.
 func hashData(b []byte, algorithm string) ([]byte, error) {
 	switch algorithm {
+	case "sha1":
+		d := sha1.Sum(b)
+		return d[:], nil
 	case "sha256":
 		d := sha256.Sum256(b)
 		return d[:], nil
