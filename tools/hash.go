@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/sha512"
-	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,15 +14,21 @@ import (
 var allAlgorithms = []string{"sha256", "sha512", "keccak256", "blake2b256"}
 
 type hashArgs struct {
-	Data       string   `json:"data" jsonschema:"description=data to hash"`
-	Encoding   string   `json:"encoding,omitempty" jsonschema:"description=encoding of data if binary: hex or base64"`
-	Algorithms []string `json:"algorithms,omitempty" jsonschema:"description=subset of [sha256, sha512, keccak256, blake2b256]; defaults to all four"`
+	Data           string   `json:"data" jsonschema:"description=data to hash"`
+	Encoding       string   `json:"encoding,omitempty" jsonschema:"description=encoding of input data if binary: hex or base64"`
+	Algorithms     []string `json:"algorithms,omitempty" jsonschema:"description=subset of [sha256, sha512, keccak256, blake2b256]; defaults to all four"`
+	OutputEncoding string   `json:"output_encoding,omitempty" jsonschema:"description=encoding of output digests: hex (default) or base64"`
 }
 
 func handleHash(_ context.Context, _ *mcp.CallToolRequest, args hashArgs) (*mcp.CallToolResult, any, error) {
 	dataBytes, err := decodeData(args.Data, args.Encoding)
 	if err != nil {
 		return errResult(fmt.Sprintf("invalid data: %v", err))
+	}
+
+	outEncoding := args.OutputEncoding
+	if outEncoding == "" {
+		outEncoding = "hex"
 	}
 
 	algs := args.Algorithms
@@ -38,7 +42,11 @@ func handleHash(_ context.Context, _ *mcp.CallToolRequest, args hashArgs) (*mcp.
 		if err != nil {
 			return errResult(err.Error())
 		}
-		result[alg] = hex.EncodeToString(digest)
+		encoded, err := encodeData(digest, outEncoding)
+		if err != nil {
+			return errResult(err.Error())
+		}
+		result[alg] = encoded
 	}
 
 	return textResult(result)
@@ -78,14 +86,9 @@ func hashBytes(b []byte, algorithm string) []byte {
 	return d
 }
 
-
-func encodeBase64(b []byte) string {
-	return base64.StdEncoding.EncodeToString(b)
-}
-
 func registerHash(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "hash",
-		Description: "Hash data using sha256, sha512, keccak256 (Ethereum-compatible), and/or blake2b256. All outputs are lowercase hex.",
+		Description: "Hash data using sha256, sha512, keccak256 (Ethereum-compatible), and/or blake2b256. Output encoding defaults to hex; set output_encoding to base64 if needed.",
 	}, handleHash)
 }

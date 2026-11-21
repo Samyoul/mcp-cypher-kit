@@ -53,3 +53,16 @@ func decodeData(data, encoding string) ([]byte, error) {
 		return nil, fmt.Errorf("unknown encoding %q: use hex, base64, or omit for UTF-8", encoding)
 	}
 }
+
+func encodeData(b []byte, encoding string) (string, error) {
+	switch encoding {
+	case "hex":
+		return hex.EncodeToString(b), nil
+	case "base64":
+		return base64.StdEncoding.EncodeToString(b), nil
+	case "":
+		return string(b), nil
+	default:
+		return "", fmt.Errorf("unknown encoding %q: use hex, base64, or omit for raw string", encoding)
+	}
+}

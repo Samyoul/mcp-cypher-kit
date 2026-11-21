@@ -8,4 +8,5 @@ func Register(s *mcp.Server) {
 	registerJWKS(s)
 	registerHash(s)
 	registerMerkle(s)
+	registerECDSA(s)
 }
