@@ -7,4 +7,5 @@ func Register(s *mcp.Server) {
 	registerJWT(s)
 	registerJWKS(s)
 	registerHash(s)
+	registerMerkle(s)
 }
