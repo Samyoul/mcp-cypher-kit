@@ -9,105 +9,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// newTestServer spins up the full registered server and returns a connected
-// client session. This exercises the JSON deserialisation path that the MCP
-// client uses, not just direct Go struct calls.
-func newTestServer(t *testing.T) *mcp.ClientSession {
-	t.Helper()
-	ctx := context.Background()
-	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.0.1"}, nil)
-	Register(server)
-	ct, st := mcp.NewInMemoryTransports()
-	if _, err := server.Connect(ctx, st, nil); err != nil {
-		t.Fatalf("server.Connect: %v", err)
-	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
-	cs, err := client.Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatalf("client.Connect: %v", err)
-	}
-	t.Cleanup(func() { cs.Close() })
-	return cs
-}
-
-// buildTree constructs a 4-leaf Merkle tree and returns the leaf hashes and root.
-// Tree structure:
-//
-//	        root
-//	       /    \
-//	    AB          CD
-//	   /  \        /  \
-//	 leafA leafB leafC leafD
-func buildTree(t *testing.T, alg string, sorted bool) (leafA, leafB, leafC, leafD, ab, cd, root []byte) {
-	t.Helper()
-	hash := func(data []byte) []byte {
-		d, err := hashData(data, alg)
-		if err != nil {
-			t.Fatalf("hashData: %v", err)
-		}
-		return d
-	}
-	sortedPair := func(a, b []byte) []byte {
-		if sorted && mustCompare(a, b) > 0 {
-			a, b = b, a
-		}
-		return append(a, b...)
-	}
-
-	leafA = hash([]byte("a"))
-	leafB = hash([]byte("b"))
-	leafC = hash([]byte("c"))
-	leafD = hash([]byte("d"))
-	ab = hash(sortedPair(leafA, leafB))
-	cd = hash(sortedPair(leafC, leafD))
-	root = hash(sortedPair(ab, cd))
-	return
-}
-
-func mustCompare(a, b []byte) int {
-	for i := range a {
-		if i >= len(b) {
-			return 1
-		}
-		if a[i] < b[i] {
-			return -1
-		}
-		if a[i] > b[i] {
-			return 1
-		}
-	}
-	if len(a) < len(b) {
-		return -1
-	}
-	return 0
-}
-
-func callMerkleVerify(t *testing.T, args merkleVerifyArgs) map[string]any {
-	t.Helper()
-	result, _, err := handleMerkleVerify(context.Background(), &mcp.CallToolRequest{}, args)
-	if err != nil {
-		t.Fatalf("handleMerkleVerify returned error: %v", err)
-	}
-	if result.IsError {
-		t.Fatalf("handleMerkleVerify returned error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("failed to unmarshal result: %v", err)
-	}
-	return out
-}
-
 // staticVectors holds pre-computed values for a 4-leaf tree with leaves sha256/keccak256("a".."d").
 // Generated once and hardcoded so tests are deterministic without relying on hashData being correct.
 //
 // Tree shape:
 //
-//	        root
-//	       /    \
-//	    AB          CD
-//	   /  \        /  \
-//	 leafA leafB leafC leafD
+//	       root
+//	      /    \
+//	   AB          CD
+//	  /  \        /  \
+//	leafA leafB leafC leafD
 var staticVectors = map[string]struct {
 	leafA, leafB, leafC, leafD string
 	ab, cd, root               string
@@ -209,6 +120,134 @@ var static16LeafLeaf5Vectors = map[string]struct {
 			{Hash: "0498dc895f65b375f4aa8193fe1510c5f7c3480a534877620d65de1afdadf5fc", Position: "right"},
 		},
 	},
+}
+
+// rawJSON4DeepProof is a 4-deep proof for leaf0 (sha256("a")) in a 16-leaf tree,
+// all siblings to the right.
+var rawJSON4DeepProof = json.RawMessage(`{
+	"leaf": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+	"proof": [
+		{"hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "position": "right"},
+		{"hash": "bffe0b34dba16bc6fac17c08bac55d676cded5a4ade41fe2c9924a5dde8f3e5b", "position": "right"},
+		{"hash": "8e2c530a100033894555cde1c7d4e36f7c6e553ee3914022ec7a13e1196baed2", "position": "right"},
+		{"hash": "5a2419accdde223b023d7bd53f4c58758207598b227c31e92c4120593c9e4ca3", "position": "right"}
+	],
+	"root": "2eb4698fb52b0cd41d51e50f1878c2c23fdba3be61c73da456a8c40aea13003c",
+	"hash_algorithm": "sha256"
+}`)
+
+// rawJSONInvalidProof is a valid proof structure but with a corrupted root -- the
+// last byte is flipped so the computed root will not match.
+var rawJSONInvalidProof = json.RawMessage(`{
+	"leaf": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+	"proof": [
+		{"hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "position": "right"},
+		{"hash": "bffe0b34dba16bc6fac17c08bac55d676cded5a4ade41fe2c9924a5dde8f3e5b", "position": "right"}
+	],
+	"root": "14ede5e8e97ad9372327728f5099b95604a39593cac3bd38a343ad76205213e8",
+	"hash_algorithm": "sha256"
+}`)
+
+// rawJSONRawTextInput uses leaf_is_raw=true with the plaintext "a"; the server hashes
+// it to sha256("a") before verifying the 2-node proof against the 4-leaf tree root.
+var rawJSONRawTextInput = json.RawMessage(`{
+	"leaf": "a",
+	"leaf_is_raw": true,
+	"proof": [
+		{"hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "position": "right"},
+		{"hash": "bffe0b34dba16bc6fac17c08bac55d676cded5a4ade41fe2c9924a5dde8f3e5b", "position": "right"}
+	],
+	"root": "14ede5e8e97ad9372327728f5099b95604a39593cac3bd38a343ad76205213e7",
+	"hash_algorithm": "sha256"
+}`)
+
+// newTestServer spins up the full registered server and returns a connected
+// client session. This exercises the JSON deserialisation path that the MCP
+// client uses, not just direct Go struct calls.
+func newTestServer(t *testing.T) *mcp.ClientSession {
+	t.Helper()
+	ctx := context.Background()
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.0.1"}, nil)
+	Register(server)
+	ct, st := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(ctx, st, nil); err != nil {
+		t.Fatalf("server.Connect: %v", err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
+	cs, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client.Connect: %v", err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+// buildTree constructs a 4-leaf Merkle tree and returns the leaf hashes and root.
+// Tree structure:
+//
+//	       root
+//	      /    \
+//	   AB          CD
+//	  /  \        /  \
+//	leafA leafB leafC leafD
+func buildTree(t *testing.T, alg string, sorted bool) (leafA, leafB, leafC, leafD, ab, cd, root []byte) {
+	t.Helper()
+	hash := func(data []byte) []byte {
+		d, err := hashData(data, alg)
+		if err != nil {
+			t.Fatalf("hashData: %v", err)
+		}
+		return d
+	}
+	sortedPair := func(a, b []byte) []byte {
+		if sorted && mustCompare(a, b) > 0 {
+			a, b = b, a
+		}
+		return append(a, b...)
+	}
+
+	leafA = hash([]byte("a"))
+	leafB = hash([]byte("b"))
+	leafC = hash([]byte("c"))
+	leafD = hash([]byte("d"))
+	ab = hash(sortedPair(leafA, leafB))
+	cd = hash(sortedPair(leafC, leafD))
+	root = hash(sortedPair(ab, cd))
+	return
+}
+
+func mustCompare(a, b []byte) int {
+	for i := range a {
+		if i >= len(b) {
+			return 1
+		}
+		if a[i] < b[i] {
+			return -1
+		}
+		if a[i] > b[i] {
+			return 1
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	return 0
+}
+
+func callMerkleVerify(t *testing.T, args merkleVerifyArgs) map[string]any {
+	t.Helper()
+	result, _, err := handleMerkleVerify(context.Background(), &mcp.CallToolRequest{}, args)
+	if err != nil {
+		t.Fatalf("handleMerkleVerify returned error: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("handleMerkleVerify returned error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("failed to unmarshal result: %v", err)
+	}
+	return out
 }
 
 func TestMerkleVerify_StaticVectors_4DeepMixedPositions(t *testing.T) {
@@ -654,5 +693,75 @@ func TestMerkleVerify_E2E_MixedPositions(t *testing.T) {
 	}
 	if out["valid"] != true {
 		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
+	}
+}
+
+func TestMerkleVerify_E2E_RawJSON_MultiLayerProof(t *testing.T) {
+	cs := newTestServer(t)
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "merkle_verify",
+		Arguments: rawJSON4DeepProof,
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if out["valid"] != true {
+		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
+	}
+	steps, ok := out["steps"].([]any)
+	if !ok || len(steps) != 4 {
+		t.Errorf("expected 4 steps, got %v", out["steps"])
+	}
+}
+
+func TestMerkleVerify_E2E_RawTextInput(t *testing.T) {
+	cs := newTestServer(t)
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "merkle_verify",
+		Arguments: rawJSONRawTextInput,
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if out["valid"] != true {
+		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
+	}
+}
+
+func TestMerkleVerify_E2E_RawJSON_InvalidProof(t *testing.T) {
+	cs := newTestServer(t)
+
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "merkle_verify",
+		Arguments: rawJSONInvalidProof,
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if out["valid"] != false {
+		t.Errorf("expected valid=false, got %v (computed_root=%v)", out["valid"], out["computed_root"])
 	}
 }
