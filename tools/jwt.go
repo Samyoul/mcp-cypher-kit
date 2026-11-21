@@ -17,7 +17,7 @@ import (
 // jwt_decode ----------------------------------------------------------------
 
 type jwtDecodeArgs struct {
-	Token string `json:"token" jsonschema:"description=the raw JWT string to decode"`
+	Token string `json:"token" jsonschema:"the raw JWT string to decode"`
 }
 
 func handleJWTDecode(_ context.Context, _ *mcp.CallToolRequest, args jwtDecodeArgs) (*mcp.CallToolResult, any, error) {
@@ -85,10 +85,10 @@ func handleJWTDecode(_ context.Context, _ *mcp.CallToolRequest, args jwtDecodeAr
 // jwt_verify ----------------------------------------------------------------
 
 type jwtVerifyArgs struct {
-	Token        string `json:"token" jsonschema:"description=the raw JWT string to verify"`
-	JWKSUrl      string `json:"jwks_url,omitempty" jsonschema:"description=URL of a JWKS endpoint; key selected by kid header claim"`
-	PublicKeyPEM string `json:"public_key_pem,omitempty" jsonschema:"description=PEM-encoded public key for direct verification"`
-	Issuer       string `json:"issuer,omitempty" jsonschema:"description=expected iss claim value; validated if provided"`
+	Token        string `json:"token" jsonschema:"the raw JWT string to verify"`
+	JWKSUrl      string `json:"jwks_url,omitempty" jsonschema:"URL of a JWKS endpoint; key selected by kid header claim"`
+	PublicKeyPEM string `json:"public_key_pem,omitempty" jsonschema:"PEM-encoded public key for direct verification"`
+	Issuer       string `json:"issuer,omitempty" jsonschema:"expected iss claim value; validated if provided"`
 }
 
 func handleJWTVerify(ctx context.Context, _ *mcp.CallToolRequest, args jwtVerifyArgs) (*mcp.CallToolResult, any, error) {

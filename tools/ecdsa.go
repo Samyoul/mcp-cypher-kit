@@ -20,12 +20,12 @@ type ecdsaSignature struct {
 // ecdsa_verify --------------------------------------------------------------
 
 type ecdsaVerifyArgs struct {
-	Data              string `json:"data" jsonschema:"description=the original signed data"`
-	DataEncoding      string `json:"data_encoding,omitempty" jsonschema:"description=encoding of data if binary: hex or base64"`
-	Signature         string `json:"signature" jsonschema:"description=DER-encoded signature as hex or base64"`
-	SignatureEncoding string `json:"signature_encoding,omitempty" jsonschema:"description=encoding of signature: hex (default) or base64"`
-	PublicKeyPEM      string `json:"public_key_pem" jsonschema:"description=PEM-encoded ECDSA public key"`
-	Hash              string `json:"hash,omitempty" jsonschema:"description=hash algorithm: sha256 (default), sha384, sha512, keccak256"`
+	Data              string `json:"data" jsonschema:"the original signed data"`
+	DataEncoding      string `json:"data_encoding,omitempty" jsonschema:"encoding of data if binary: hex or base64"`
+	Signature         string `json:"signature" jsonschema:"DER-encoded signature as hex or base64"`
+	SignatureEncoding string `json:"signature_encoding,omitempty" jsonschema:"encoding of signature: hex (default) or base64"`
+	PublicKeyPEM      string `json:"public_key_pem" jsonschema:"PEM-encoded ECDSA public key"`
+	Hash              string `json:"hash,omitempty" jsonschema:"hash algorithm: sha256 (default), sha384, sha512, keccak256"`
 }
 
 func handleECDSAVerify(_ context.Context, _ *mcp.CallToolRequest, args ecdsaVerifyArgs) (*mcp.CallToolResult, any, error) {
@@ -74,10 +74,10 @@ func handleECDSAVerify(_ context.Context, _ *mcp.CallToolRequest, args ecdsaVeri
 // ecdsa_sign ----------------------------------------------------------------
 
 type ecdsaSignArgs struct {
-	Data           string `json:"data" jsonschema:"description=data to sign"`
-	DataEncoding   string `json:"data_encoding,omitempty" jsonschema:"description=encoding of data if binary: hex or base64"`
-	PrivateKeyPEM  string `json:"private_key_pem" jsonschema:"description=PEM-encoded ECDSA private key"`
-	Hash           string `json:"hash,omitempty" jsonschema:"description=hash algorithm: sha256 (default), sha384, sha512, keccak256"`
+	Data           string `json:"data" jsonschema:"data to sign"`
+	DataEncoding   string `json:"data_encoding,omitempty" jsonschema:"encoding of data if binary: hex or base64"`
+	PrivateKeyPEM  string `json:"private_key_pem" jsonschema:"PEM-encoded ECDSA private key"`
+	Hash           string `json:"hash,omitempty" jsonschema:"hash algorithm: sha256 (default), sha384, sha512, keccak256"`
 }
 
 func handleECDSASign(_ context.Context, _ *mcp.CallToolRequest, args ecdsaSignArgs) (*mcp.CallToolResult, any, error) {

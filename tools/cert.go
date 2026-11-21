@@ -16,7 +16,7 @@ import (
 )
 
 type certInspectArgs struct {
-	Cert string `json:"cert" jsonschema:"description=PEM-encoded certificate, or hostname:port to fetch the live TLS certificate"`
+	Cert string `json:"cert" jsonschema:"PEM-encoded certificate, or hostname:port to fetch the live TLS certificate"`
 }
 
 func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspectArgs) (*mcp.CallToolResult, any, error) {

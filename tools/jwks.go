@@ -9,7 +9,7 @@ import (
 )
 
 type jwksFetchArgs struct {
-	URL string `json:"url" jsonschema:"description=the JWKS endpoint URL"`
+	URL string `json:"url" jsonschema:"the JWKS endpoint URL"`
 }
 
 func handleJWKSFetch(ctx context.Context, _ *mcp.CallToolRequest, args jwksFetchArgs) (*mcp.CallToolResult, any, error) {

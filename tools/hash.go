@@ -15,10 +15,10 @@ import (
 var allAlgorithms = []string{"sha256", "sha512", "keccak256", "blake2b256"}
 
 type hashArgs struct {
-	Data           string   `json:"data" jsonschema:"description=data to hash"`
-	Encoding       string   `json:"encoding,omitempty" jsonschema:"description=encoding of input data if binary: hex or base64"`
-	Algorithms     []string `json:"algorithms,omitempty" jsonschema:"description=subset of [sha256, sha512, keccak256, blake2b256]; defaults to all four"`
-	OutputEncoding string   `json:"output_encoding,omitempty" jsonschema:"description=encoding of output digests: hex (default) or base64"`
+	Data           string   `json:"data" jsonschema:"data to hash"`
+	Encoding       string   `json:"encoding,omitempty" jsonschema:"encoding of input data if binary: hex or base64"`
+	Algorithms     []string `json:"algorithms,omitempty" jsonschema:"subset of [sha256, sha512, keccak256, blake2b256]; defaults to all four"`
+	OutputEncoding string   `json:"output_encoding,omitempty" jsonschema:"encoding of output digests: hex (default) or base64"`
 }
 
 func handleHash(_ context.Context, _ *mcp.CallToolRequest, args hashArgs) (*mcp.CallToolResult, any, error) {

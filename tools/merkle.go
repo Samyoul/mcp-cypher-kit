@@ -11,16 +11,16 @@ import (
 
 type merkleProofNode struct {
 	Hash     string `json:"hash"`
-	Position string `json:"position"` // "left" or "right"; ignored when sorted_pairs is true
+	Position string `json:"position,omitempty"` // "left" or "right"; ignored when sorted_pairs is true
 }
 
 type merkleVerifyArgs struct {
-	Leaf          string            `json:"leaf" jsonschema:"description=hex-encoded leaf hash, or raw data if leaf_is_raw is true"`
-	LeafIsRaw     bool              `json:"leaf_is_raw,omitempty" jsonschema:"description=if true, leaf is raw data to hash before verification"`
-	Proof         []merkleProofNode `json:"proof" jsonschema:"description=ordered proof nodes, each with hash (hex) and position (left or right)"`
-	Root          string            `json:"root" jsonschema:"description=expected Merkle root (hex)"`
-	HashAlgorithm string            `json:"hash_algorithm,omitempty" jsonschema:"description=sha256 (default) or keccak256"`
-	SortedPairs   bool              `json:"sorted_pairs,omitempty" jsonschema:"description=if true, sort each pair before hashing (OpenZeppelin/Ethereum compatible); position in proof nodes is ignored"`
+	Leaf          string            `json:"leaf" jsonschema:"hex-encoded leaf hash, or raw data if leaf_is_raw is true"`
+	LeafIsRaw     bool              `json:"leaf_is_raw,omitempty" jsonschema:"if true, leaf is raw data to hash before verification"`
+	Proof         []merkleProofNode `json:"proof" jsonschema:"ordered proof nodes, each with hash (hex) and position (left or right)"`
+	Root          string            `json:"root" jsonschema:"expected Merkle root (hex)"`
+	HashAlgorithm string            `json:"hash_algorithm,omitempty" jsonschema:"sha256 (default) or keccak256"`
+	SortedPairs   bool              `json:"sorted_pairs,omitempty" jsonschema:"if true, sort each pair before hashing (OpenZeppelin/Ethereum compatible); position in proof nodes is ignored"`
 }
 
 type merkleStep struct {
