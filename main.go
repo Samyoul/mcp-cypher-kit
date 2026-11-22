@@ -6,12 +6,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/Samyoul/mcp-crypto/tools"
+	"github.com/Samyoul/mcp-cypher-kit/tools"
 )
 
 func main() {
 	s := mcp.NewServer(&mcp.Implementation{
-		Name:    "mcp-crypto",
+		Name:    "mcp-cypher-kit",
 		Version: "0.1.0",
 	}, nil)
 
