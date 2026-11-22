@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -357,6 +358,54 @@ func TestHandleCertInspect_NoCerts(t *testing.T) {
 	}
 	if !result.IsError {
 		t.Error("expected error result when no CERTIFICATE blocks found")
+	}
+}
+
+func TestHandleCertInspect_URL(t *testing.T) {
+	srv := httptest.NewTLSServer(nil)
+	t.Cleanup(srv.Close)
+
+	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: srv.URL})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	}
+	var out map[string]any
+	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if _, ok := out["subject"]; !ok {
+		t.Errorf("expected 'subject' in output, got: %v", out)
+	}
+}
+
+func TestHandleCertInspect_URLWithPath(t *testing.T) {
+	srv := httptest.NewTLSServer(nil)
+	t.Cleanup(srv.Close)
+
+	// URL with a path component -- host should still be extracted correctly
+	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: srv.URL + "/some/path?q=1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.IsError {
+		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	}
+	var out map[string]any
+	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if _, ok := out["subject"]; !ok {
+		t.Errorf("expected 'subject' in output, got: %v", out)
+	}
+}
+
+func TestHandleCertInspect_URLEmptyHost(t *testing.T) {
+	// file:///path parses fine but yields an empty Host
+	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: "file:///etc/hosts"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !result.IsError {
+		t.Error("expected error result for URL with no host")
 	}
 }
 

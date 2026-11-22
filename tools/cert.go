@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 )
 
 type certInspectArgs struct {
-	Cert string `json:"cert" jsonschema:"PEM-encoded certificate, or hostname:port to fetch the live TLS certificate"`
+	Cert string `json:"cert" jsonschema:"PEM-encoded certificate, hostname:port, or full URL (https://example.com) to fetch the live TLS certificate"`
 }
 
 func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspectArgs) (*mcp.CallToolResult, any, error) {
@@ -32,8 +33,18 @@ func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspe
 		}
 		certs = parsed
 	} else {
-		// treat as hostname:port -- ensure port is present
 		addr := input
+		if strings.Contains(addr, "://") {
+			u, err := url.Parse(addr)
+			if err != nil {
+				return errResult(fmt.Sprintf("invalid URL: %v", err))
+			}
+			addr = u.Host
+			if addr == "" {
+				return errResult("could not extract host from URL")
+			}
+		}
+		// ensure port is present
 		if !strings.Contains(addr, ":") {
 			addr = addr + ":443"
 		}
@@ -223,6 +234,6 @@ func extKeyUsageStrings(ekus []x509.ExtKeyUsage) []string {
 func registerCert(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "cert_inspect",
-		Description: "Decode and inspect an X.509 certificate. Accepts a PEM-encoded certificate or a hostname:port to fetch the live TLS certificate. Returns subject, issuer, SANs, key usage, expiry, and public key.",
+		Description: "Decode and inspect an X.509 certificate. Accepts a PEM-encoded certificate, a hostname:port, or a full URL (e.g. https://example.com/path) to fetch the live TLS certificate. Returns subject, issuer, SANs, key usage, expiry, and public key.",
 	}, handleCertInspect)
 }
