@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -434,6 +435,72 @@ func TestECDSAVerify_Base64Signature(t *testing.T) {
 	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
 	if out["valid"] != true {
 		t.Errorf("expected valid=true for base64 signature, got %v", out["valid"])
+	}
+}
+
+func TestECDSASign_Base64Data(t *testing.T) {
+	privKeyPEM, pubKeyPEM := makeECKeyPair(t)
+	b64 := base64.StdEncoding.EncodeToString([]byte("hello base64"))
+
+	signResult, _, _ := handleECDSASign(context.Background(), nil, ecdsaSignArgs{
+		Data:          b64,
+		DataEncoding:  "base64",
+		PrivateKeyPEM: privKeyPEM,
+	})
+	if signResult.IsError {
+		t.Fatalf("unexpected error: %s", signResult.Content[0].(*mcp.TextContent).Text)
+	}
+	var signOut map[string]any
+	json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut)
+	sigHex := signOut["signature_hex"].(string)
+
+	verifyResult, _, err := handleECDSAVerify(context.Background(), nil, ecdsaVerifyArgs{
+		Data:         b64,
+		DataEncoding: "base64",
+		Signature:    sigHex,
+		PublicKeyPEM: pubKeyPEM,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var out map[string]any
+	json.Unmarshal([]byte(verifyResult.Content[0].(*mcp.TextContent).Text), &out)
+	if out["valid"] != true {
+		t.Errorf("expected valid=true for base64 data roundtrip, got %v", out["valid"])
+	}
+}
+
+func TestECDSAVerify_AlternativeHashes(t *testing.T) {
+	privKeyPEM, pubKeyPEM := makeECKeyPair(t)
+	for _, alg := range []string{"sha384", "sha512", "keccak256"} {
+		t.Run(alg, func(t *testing.T) {
+			signResult, _, _ := handleECDSASign(context.Background(), nil, ecdsaSignArgs{
+				Data:          "hash test",
+				PrivateKeyPEM: privKeyPEM,
+				Hash:          alg,
+			})
+			var signOut map[string]any
+			json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut)
+			sigHex := signOut["signature_hex"].(string)
+
+			result, _, err := handleECDSAVerify(context.Background(), nil, ecdsaVerifyArgs{
+				Data:         "hash test",
+				Signature:    sigHex,
+				PublicKeyPEM: pubKeyPEM,
+				Hash:         alg,
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			var out map[string]any
+			json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+			if out["valid"] != true {
+				t.Errorf("expected valid=true for %s, got %v", alg, out["valid"])
+			}
+			if out["hash_used"] != alg {
+				t.Errorf("expected hash_used=%s, got %v", alg, out["hash_used"])
+			}
+		})
 	}
 }
 
