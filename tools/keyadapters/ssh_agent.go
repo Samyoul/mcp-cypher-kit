@@ -16,16 +16,15 @@ type sshAgentAdapter struct {
 	dial func() (agent.Agent, func(), error)
 }
 
-func newSSHAgentAdapter() *sshAgentAdapter {
-	return &sshAgentAdapter{dial: dialSSHAgent}
+func newSSHAgentAdapter() (*sshAgentAdapter, error) {
+	if os.Getenv("SSH_AUTH_SOCK") == "" {
+		return nil, fmt.Errorf("SSH_AUTH_SOCK is not set; is ssh-agent running?")
+	}
+	return &sshAgentAdapter{dial: dialSSHAgent}, nil
 }
 
 func dialSSHAgent() (agent.Agent, func(), error) {
-	sock := os.Getenv("SSH_AUTH_SOCK")
-	if sock == "" {
-		return nil, nil, fmt.Errorf("SSH_AUTH_SOCK is not set; is ssh-agent running?")
-	}
-	conn, err := net.Dial("unix", sock)
+	conn, err := net.Dial("unix", os.Getenv("SSH_AUTH_SOCK"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not connect to ssh-agent: %w", err)
 	}

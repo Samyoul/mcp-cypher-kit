@@ -117,3 +117,11 @@ func TestSSHAgentBackend_Decrypt_NotSupported(t *testing.T) {
 		t.Errorf("expected errOpNotSupported, got %v", err)
 	}
 }
+
+func TestSSHAgentAdapter_NewAdapter_SockNotSet(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
+	_, err := newSSHAgentAdapter()
+	if err == nil {
+		t.Error("expected error when SSH_AUTH_SOCK is not set")
+	}
+}

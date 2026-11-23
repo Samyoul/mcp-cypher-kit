@@ -24,7 +24,7 @@ func AdapterFor(keyType string) (Adapter, error) {
 	case "gpg":
 		return newGPGAdapter()
 	case "ssh-agent":
-		return newSSHAgentAdapter(), nil
+		return newSSHAgentAdapter()
 	case "keychain":
 		return &keychainAdapter{}, nil
 	default:
