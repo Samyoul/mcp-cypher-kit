@@ -1,9 +1,13 @@
 package keyadapters
 
 import (
+	"bufio"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -108,6 +112,83 @@ func (s *sshAgentAdapter) Discover() ([]DiscoveredKey, error) {
 		})
 	}
 	return keys, nil
+}
+
+func (s *sshAgentAdapter) Annotate(keys []DiscoveredKey) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	identityFiles := sshConfigIdentityFiles(filepath.Join(home, ".ssh", "config"))
+	if len(identityFiles) == 0 {
+		return
+	}
+
+	fpToFiles := map[string][]string{}
+	for _, path := range identityFiles {
+		fp := sshKeygenFingerprint(path)
+		if fp != "" {
+			fpToFiles[fp] = append(fpToFiles[fp], path)
+		}
+	}
+
+	for i := range keys {
+		for fp, paths := range fpToFiles {
+			if strings.Contains(keys[i].Description, fp) {
+				keys[i].SSHIdentityFiles = append(keys[i].SSHIdentityFiles, paths...)
+			}
+		}
+	}
+}
+
+// sshConfigIdentityFiles returns all unique IdentityFile paths from an ssh
+// config file, with ~ expanded to the home directory.
+func sshConfigIdentityFiles(configPath string) []string {
+	f, err := os.Open(configPath)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+
+	home, _ := os.UserHomeDir()
+	var paths []string
+	seen := map[string]bool{}
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(strings.ToLower(line), "identityfile") {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) < 2 {
+			continue
+		}
+		path := parts[1]
+		if strings.HasPrefix(path, "~/") {
+			path = filepath.Join(home, path[2:])
+		}
+		if !seen[path] {
+			seen[path] = true
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
+// sshKeygenFingerprint returns the SHA256 fingerprint for a key file, or empty
+// string if the file cannot be read or ssh-keygen is unavailable.
+func sshKeygenFingerprint(path string) string {
+	out, err := exec.Command("ssh-keygen", "-l", "-E", "sha256", "-f", path).Output()
+	if err != nil {
+		return ""
+	}
+	// Output format: "256 SHA256:xxxx comment (TYPE)"
+	for _, field := range strings.Fields(string(out)) {
+		if strings.HasPrefix(field, "SHA256:") {
+			return field
+		}
+	}
+	return ""
 }
 
 func (s *sshAgentAdapter) Encrypt(_ string, _ []byte) ([]byte, error) {

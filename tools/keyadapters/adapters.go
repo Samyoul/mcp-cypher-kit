@@ -22,14 +22,21 @@ type DiscoveredKey struct {
 	Ref           string `json:"ref"`
 	Description   string `json:"description,omitempty"`
 	Expiry        string `json:"expiry,omitempty"`          // RFC3339 date, or empty if no expiry
-	Expired       bool   `json:"expired,omitempty"`         // true if the key's expiry date is in the past
-	GitSigningKey bool   `json:"git_signing_key,omitempty"` // true if this key matches git config user.signingkey
+	Expired          bool     `json:"expired,omitempty"`            // true if the key's expiry date is in the past
+	GitSigningKey    bool     `json:"git_signing_key,omitempty"`    // true if this key matches git config user.signingkey
+	SSHIdentityFiles []string `json:"ssh_identity_files,omitempty"` // ~/.ssh/config IdentityFile paths that reference this key
 }
 
 // Discoverer is an optional extension of Adapter for key types that can
 // enumerate available keys from their underlying key store.
 type Discoverer interface {
 	Discover() ([]DiscoveredKey, error)
+}
+
+// Annotator is an optional extension of Adapter for key types that can
+// enrich their own discovered keys with additional metadata after discovery.
+type Annotator interface {
+	Annotate(keys []DiscoveredKey)
 }
 
 // AdapterFor returns the Adapter implementation for the given key type.

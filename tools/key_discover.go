@@ -40,10 +40,13 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 		keys, err := d.Discover()
 		if err != nil {
 			skipped[source] = err.Error()
-		} else {
-			checked = append(checked, source)
-			discovered = append(discovered, keys...)
+			continue
 		}
+		if a, ok := adapter.(keyadapters.Annotator); ok {
+			a.Annotate(keys)
+		}
+		checked = append(checked, source)
+		discovered = append(discovered, keys...)
 	}
 
 	if discovered == nil {

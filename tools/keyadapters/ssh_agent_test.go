@@ -5,6 +5,8 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/crypto/ssh/agent"
@@ -149,6 +151,56 @@ func TestSSHAgentAdapter_Discover(t *testing.T) {
 	}
 	if keys[0].Type != "ssh-agent" {
 		t.Errorf("expected type ssh-agent, got %q", keys[0].Type)
+	}
+}
+
+func TestSSHConfigIdentityFiles_Deduplication(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config")
+	os.WriteFile(config, []byte(`
+Host example.com
+  IdentityFile ~/.ssh/id_ed25519
+  IdentityFile ~/.ssh/id_rsa
+
+Host other
+  IdentityFile ~/.ssh/id_ed25519
+`), 0o600)
+
+	files := sshConfigIdentityFiles(config)
+	if len(files) != 2 {
+		t.Fatalf("expected 2 unique identity files, got %d: %v", len(files), files)
+	}
+}
+
+func TestSSHConfigIdentityFiles_Missing(t *testing.T) {
+	files := sshConfigIdentityFiles("/nonexistent/path/config")
+	if len(files) != 0 {
+		t.Errorf("expected no files for missing config, got %v", files)
+	}
+}
+
+func TestSSHAgentAdapter_Annotate_NoIdentityFiles(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	kr := agent.NewKeyring()
+	if err := kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "my-key"}); err != nil {
+		t.Fatalf("add key: %v", err)
+	}
+	b := newInMemoryAgentBackend(kr)
+	keys, err := b.Discover()
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+
+	// Point to a non-existent config so no identity files are found.
+	dir := t.TempDir()
+	t.Setenv("HOME", dir) // no .ssh/config exists
+	b.Annotate(keys)
+
+	if keys[0].SSHIdentityFiles != nil {
+		t.Errorf("expected no ssh identity files, got %v", keys[0].SSHIdentityFiles)
 	}
 }
 
