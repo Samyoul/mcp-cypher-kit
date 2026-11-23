@@ -373,7 +373,9 @@ func TestHandleCertInspect_URL(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if _, ok := out["subject"]; !ok {
 		t.Errorf("expected 'subject' in output, got: %v", out)
 	}
@@ -392,7 +394,9 @@ func TestHandleCertInspect_URLWithPath(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if _, ok := out["subject"]; !ok {
 		t.Errorf("expected 'subject' in output, got: %v", out)
 	}

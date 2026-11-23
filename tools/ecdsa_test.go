@@ -156,7 +156,9 @@ func TestECDSASign_Valid(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	for _, k := range []string{"signature_hex", "signature_base64", "curve", "hash_used"} {
 		if _, ok := out[k]; !ok {
 			t.Errorf("missing key %q in sign result", k)
@@ -230,7 +232,9 @@ func TestECDSASign_AllHashAlgorithms(t *testing.T) {
 			continue
 		}
 		var out map[string]any
-		json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+		if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
 		if out["hash_used"] != alg {
 			t.Errorf("%s: expected hash_used=%s, got %v", alg, alg, out["hash_used"])
 		}
@@ -262,7 +266,9 @@ func TestECDSAVerify_Valid(t *testing.T) {
 		PrivateKeyPEM: privKeyPEM,
 	})
 	var signOut map[string]any
-	json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut)
+	if err := json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	sigHex := signOut["signature_hex"].(string)
 	// verify
 	result, _, err := handleECDSAVerify(context.Background(), nil, ecdsaVerifyArgs{
@@ -277,7 +283,9 @@ func TestECDSAVerify_Valid(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != true {
 		t.Errorf("expected valid=true, got %v", out["valid"])
 	}
@@ -296,7 +304,9 @@ func TestECDSAVerify_StaticVector(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != true {
 		t.Errorf("expected valid=true for static vector, got %v", out["valid"])
 	}
@@ -314,7 +324,9 @@ func TestECDSAVerify_CorruptedSignature(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != false {
 		t.Errorf("expected valid=false for corrupted signature, got %v", out["valid"])
 	}
@@ -331,7 +343,9 @@ func TestECDSAVerify_WrongKey(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != false {
 		t.Errorf("expected valid=false for wrong key, got %v", out["valid"])
 	}
@@ -419,7 +433,9 @@ func TestECDSAVerify_Base64Signature(t *testing.T) {
 		PrivateKeyPEM: privKeyPEM,
 	})
 	var signOut map[string]any
-	json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut)
+	if err := json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	sigB64 := signOut["signature_base64"].(string)
 	// verify using base64 encoding
 	result, _, err := handleECDSAVerify(context.Background(), nil, ecdsaVerifyArgs{
@@ -432,7 +448,9 @@ func TestECDSAVerify_Base64Signature(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != true {
 		t.Errorf("expected valid=true for base64 signature, got %v", out["valid"])
 	}
@@ -451,7 +469,9 @@ func TestECDSASign_Base64Data(t *testing.T) {
 		t.Fatalf("unexpected error: %s", signResult.Content[0].(*mcp.TextContent).Text)
 	}
 	var signOut map[string]any
-	json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut)
+	if err := json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	sigHex := signOut["signature_hex"].(string)
 
 	verifyResult, _, err := handleECDSAVerify(context.Background(), nil, ecdsaVerifyArgs{
@@ -464,7 +484,9 @@ func TestECDSASign_Base64Data(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(verifyResult.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(verifyResult.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != true {
 		t.Errorf("expected valid=true for base64 data roundtrip, got %v", out["valid"])
 	}
@@ -480,7 +502,9 @@ func TestECDSAVerify_AlternativeHashes(t *testing.T) {
 				Hash:          alg,
 			})
 			var signOut map[string]any
-			json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut)
+			if err := json.Unmarshal([]byte(signResult.Content[0].(*mcp.TextContent).Text), &signOut); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
 			sigHex := signOut["signature_hex"].(string)
 
 			result, _, err := handleECDSAVerify(context.Background(), nil, ecdsaVerifyArgs{
@@ -493,7 +517,9 @@ func TestECDSAVerify_AlternativeHashes(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			var out map[string]any
-			json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+			if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
 			if out["valid"] != true {
 				t.Errorf("expected valid=true for %s, got %v", alg, out["valid"])
 			}

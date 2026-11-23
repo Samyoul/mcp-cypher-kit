@@ -136,7 +136,9 @@ func TestHash_DefaultAlgorithms(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	for _, alg := range []string{"sha256", "sha512", "keccak256", "blake2b256"} {
 		if _, ok := out[alg]; !ok {
 			t.Errorf("expected key %q in default output", alg)
@@ -161,7 +163,9 @@ func TestHash_SubsetAlgorithms(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if _, ok := out["sha256"]; !ok {
 		t.Error("expected sha256 in output")
 	}
@@ -183,7 +187,9 @@ func TestHash_HexInputEncoding(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["sha256"] != helloDigests["sha256"] {
 		t.Errorf("hex-encoded input: sha256 mismatch: got %v, want %s", out["sha256"], helloDigests["sha256"])
 	}
@@ -200,7 +206,9 @@ func TestHash_Base64InputEncoding(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["sha256"] != helloDigests["sha256"] {
 		t.Errorf("base64-encoded input: sha256 mismatch: got %v, want %s", out["sha256"], helloDigests["sha256"])
 	}
@@ -216,7 +224,9 @@ func TestHash_Base64OutputEncoding(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	val, ok := out["sha256"].(string)
 	if !ok {
 		t.Fatalf("expected string sha256 value, got %T", out["sha256"])

@@ -85,7 +85,9 @@ func TestJWKSFetch_SingleECKey(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["key_count"] != float64(1) {
 		t.Errorf("expected key_count=1, got %v", out["key_count"])
 	}
@@ -110,7 +112,9 @@ func TestJWKSFetch_SingleRSAKey(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["key_count"] != float64(1) {
 		t.Errorf("expected key_count=1, got %v", out["key_count"])
 	}
@@ -135,7 +139,9 @@ func TestJWKSFetch_MultipleKeys(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["key_count"] != float64(2) {
 		t.Errorf("expected key_count=2, got %v", out["key_count"])
 	}
@@ -155,7 +161,9 @@ func TestJWKSFetch_EmptyKeySet(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["key_count"] != float64(0) {
 		t.Errorf("expected key_count=0, got %v", out["key_count"])
 	}
@@ -198,7 +206,9 @@ func TestJWKSFetch_KeyWithMetadata(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	keys := out["keys"].([]any)
 	key := keys[0].(map[string]any)
 	if key["kid"] != "test-key-id" {

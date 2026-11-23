@@ -113,7 +113,9 @@ func TestJWTDecode_Valid(t *testing.T) {
 		t.Fatal("expected no error result")
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	for _, k := range []string{"header", "payload", "raw", "signature"} {
 		if _, ok := out[k]; !ok {
 			t.Errorf("missing key %q in result", k)
@@ -186,7 +188,9 @@ func TestJWTDecode_IATHuman(t *testing.T) {
 	)
 	result, _, _ := handleJWTDecode(context.Background(), nil, jwtDecodeArgs{Token: token})
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	payload := out["payload"].(map[string]any)
 	if _, ok := payload["iat_human"]; !ok {
 		t.Error("expected iat_human in payload")
@@ -200,7 +204,9 @@ func TestJWTDecode_NBFHuman(t *testing.T) {
 	)
 	result, _, _ := handleJWTDecode(context.Background(), nil, jwtDecodeArgs{Token: token})
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	payload := out["payload"].(map[string]any)
 	if _, ok := payload["nbf_human"]; !ok {
 		t.Error("expected nbf_human in payload")
@@ -215,7 +221,9 @@ func TestJWTDecode_ExpNotExpired(t *testing.T) {
 	)
 	result, _, _ := handleJWTDecode(context.Background(), nil, jwtDecodeArgs{Token: token})
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	payload := out["payload"].(map[string]any)
 	if payload["expired"] != false {
 		t.Errorf("expected expired=false, got %v", payload["expired"])
@@ -233,7 +241,9 @@ func TestJWTDecode_ExpExpired(t *testing.T) {
 	)
 	result, _, _ := handleJWTDecode(context.Background(), nil, jwtDecodeArgs{Token: token})
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	payload := out["payload"].(map[string]any)
 	if payload["expired"] != true {
 		t.Errorf("expected expired=true, got %v", payload["expired"])
@@ -250,7 +260,9 @@ func TestJWTDecode_AlgNoneWarning(t *testing.T) {
 	)
 	result, _, _ := handleJWTDecode(context.Background(), nil, jwtDecodeArgs{Token: token})
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if _, ok := out["warning"]; !ok {
 		t.Error("expected warning for alg=none token")
 	}
@@ -323,7 +335,9 @@ func TestJWTVerify_ValidToken(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != true {
 		t.Errorf("expected valid=true, got %v", out["valid"])
 	}
@@ -342,7 +356,9 @@ func TestJWTVerify_ExpiredToken(t *testing.T) {
 		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != false {
 		t.Errorf("expected valid=false for expired token, got %v", out["valid"])
 	}
@@ -359,7 +375,9 @@ func TestJWTVerify_WrongKey(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != false {
 		t.Errorf("expected valid=false for wrong key, got %v", out["valid"])
 	}
@@ -390,7 +408,9 @@ func TestJWTVerify_IssuerMatch(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != true {
 		t.Errorf("expected valid=true with matching issuer, got %v", out["valid"])
 	}
@@ -407,7 +427,9 @@ func TestJWTVerify_IssuerMismatch(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	var out map[string]any
-	json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out)
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
 	if out["valid"] != false {
 		t.Errorf("expected valid=false with mismatched issuer, got %v", out["valid"])
 	}
