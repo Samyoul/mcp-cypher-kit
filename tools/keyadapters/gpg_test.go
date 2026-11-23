@@ -153,6 +153,46 @@ func TestGPGAdapter_Annotate_GitSigningKey(t *testing.T) {
 	}
 }
 
+func TestGPGAdapter_Annotate_GPGDefaultKey(t *testing.T) {
+	gnupgHome := t.TempDir()
+	if err := os.WriteFile(filepath.Join(gnupgHome, "gpg.conf"), []byte("default-key DEADBEEF\n"), 0o600); err != nil {
+		t.Fatalf("write gpg.conf: %v", err)
+	}
+	t.Setenv("GNUPGHOME", gnupgHome)
+
+	keys := []DiscoveredKey{
+		{Type: "gpg", Ref: "AABBCCDDEEFF00001111222233334444DEADBEEF"},
+		{Type: "gpg", Ref: "DEADBEEF00001111FFFFFFFFFFFFFFFFFFFFFFFF"},
+	}
+	a := &gpgAdapter{}
+	a.Annotate(keys)
+
+	if !keys[0].GPGDefaultKey {
+		t.Error("expected first key (ref ends with DEADBEEF) to be marked as gpg default key")
+	}
+	if keys[1].GPGDefaultKey {
+		t.Error("expected second key not to be marked as gpg default key")
+	}
+}
+
+func TestGPGAdapter_Annotate_GPGDefaultKey_NotSet(t *testing.T) {
+	gnupgHome := t.TempDir()
+	if err := os.WriteFile(filepath.Join(gnupgHome, "gpg.conf"), []byte("# no default-key set\n"), 0o600); err != nil {
+		t.Fatalf("write gpg.conf: %v", err)
+	}
+	t.Setenv("GNUPGHOME", gnupgHome)
+
+	keys := []DiscoveredKey{
+		{Type: "gpg", Ref: "AABBCCDDEEFF00001111222233334444DEADBEEF"},
+	}
+	a := &gpgAdapter{}
+	a.Annotate(keys)
+
+	if keys[0].GPGDefaultKey {
+		t.Error("expected no gpg_default_key annotation when default-key is not set")
+	}
+}
+
 func TestGPGAdapter_Discover(t *testing.T) {
 	setupGPGTestKey(t)
 	a := &gpgAdapter{}

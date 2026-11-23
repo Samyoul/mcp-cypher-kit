@@ -139,6 +139,11 @@ func parseGPGExpiry(field string) string {
 }
 
 func (g *gpgAdapter) Annotate(keys []DiscoveredKey) {
+	g.annotateGitSigningKey(keys)
+	g.annotateGPGDefaultKey(keys)
+}
+
+func (g *gpgAdapter) annotateGitSigningKey(keys []DiscoveredKey) {
 	out, err := exec.Command("git", "config", "--global", "user.signingkey").Output()
 	if err != nil {
 		return
@@ -152,6 +157,46 @@ func (g *gpgAdapter) Annotate(keys []DiscoveredKey) {
 			keys[i].GitSigningKey = true
 		}
 	}
+}
+
+func (g *gpgAdapter) annotateGPGDefaultKey(keys []DiscoveredKey) {
+	defaultKey := gpgConfDefaultKey()
+	if defaultKey == "" {
+		return
+	}
+	for i := range keys {
+		if strings.HasSuffix(strings.ToUpper(keys[i].Ref), strings.ToUpper(defaultKey)) {
+			keys[i].GPGDefaultKey = true
+		}
+	}
+}
+
+// gpgConfDefaultKey reads the default-key setting from gpg.conf, checking
+// $GNUPGHOME first and falling back to ~/.gnupg.
+func gpgConfDefaultKey() string {
+	gnupgHome := os.Getenv("GNUPGHOME")
+	if gnupgHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		gnupgHome = filepath.Join(home, ".gnupg")
+	}
+	data, err := os.ReadFile(filepath.Join(gnupgHome, "gpg.conf"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && strings.ToLower(fields[0]) == "default-key" {
+			return fields[1]
+		}
+	}
+	return ""
 }
 
 func (g *gpgAdapter) Decrypt(_ string, ciphertext []byte) ([]byte, error) {
