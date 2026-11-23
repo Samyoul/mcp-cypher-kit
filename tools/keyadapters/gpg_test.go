@@ -129,3 +129,24 @@ func TestGPGAdapter_NewAdapter_GPGNotFound(t *testing.T) {
 		t.Error("expected error when gpg not in PATH")
 	}
 }
+
+func TestGPGAdapter_Discover(t *testing.T) {
+	setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	keys, err := a.Discover()
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if len(keys) == 0 {
+		t.Fatal("expected at least one discovered key")
+	}
+	for _, k := range keys {
+		if k.Type != "gpg" {
+			t.Errorf("expected type gpg, got %q", k.Type)
+		}
+		if k.Ref == "" {
+			t.Error("expected non-empty Ref (fingerprint)")
+		}
+	}
+}

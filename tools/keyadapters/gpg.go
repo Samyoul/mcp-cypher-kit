@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // gpgAdapter delegates all crypto operations to the gpg binary via subprocess.
@@ -39,27 +43,26 @@ func (g *gpgAdapter) Sign(ref string, data []byte) ([]byte, error) {
 }
 
 func (g *gpgAdapter) Verify(_ string, data, sig []byte) (bool, error) {
-	dataFile, err := os.CreateTemp("", "gpg-data-*")
+	dir, err := os.MkdirTemp("", "gpg-verify-*")
 	if err != nil {
-		return false, fmt.Errorf("could not create temp file: %w", err)
+		return false, fmt.Errorf("could not create temp dir: %w", err)
 	}
-	defer os.Remove(dataFile.Name())
-	if _, err := dataFile.Write(data); err != nil {
-		return false, err
+	defer os.RemoveAll(dir)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return false, fmt.Errorf("could not secure temp dir: %w", err)
 	}
-	dataFile.Close()
 
-	sigFile, err := os.CreateTemp("", "gpg-sig-*.asc")
-	if err != nil {
-		return false, fmt.Errorf("could not create temp file: %w", err)
+	dataPath := filepath.Join(dir, "data")
+	if err := os.WriteFile(dataPath, data, 0o600); err != nil {
+		return false, fmt.Errorf("could not write temp data file: %w", err)
 	}
-	defer os.Remove(sigFile.Name())
-	if _, err := sigFile.Write(sig); err != nil {
-		return false, err
-	}
-	sigFile.Close()
 
-	cmd := exec.Command("gpg", "--batch", "--verify", sigFile.Name(), dataFile.Name())
+	sigPath := filepath.Join(dir, "sig.asc")
+	if err := os.WriteFile(sigPath, sig, 0o600); err != nil {
+		return false, fmt.Errorf("could not write temp sig file: %w", err)
+	}
+
+	cmd := exec.Command("gpg", "--batch", "--verify", sigPath, dataPath)
 	if err := cmd.Run(); err != nil {
 		return false, nil
 	}
@@ -83,6 +86,56 @@ func (g *gpgAdapter) Encrypt(ref string, plaintext []byte) ([]byte, error) {
 		return nil, fmt.Errorf("gpg encrypt: %v: %s", err, stderr.String())
 	}
 	return out.Bytes(), nil
+}
+
+func (g *gpgAdapter) Discover() ([]DiscoveredKey, error) {
+	cmd := exec.Command("gpg", "--list-secret-keys", "--with-colons")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("gpg list-secret-keys: %w", err)
+	}
+
+	var keys []DiscoveredKey
+	var currentFP, currentExpiry string
+	for _, line := range strings.Split(string(out), "\n") {
+		parts := strings.Split(line, ":")
+		if len(parts) < 10 {
+			continue
+		}
+		switch parts[0] {
+		case "sec":
+			currentFP = ""
+			currentExpiry = parseGPGExpiry(parts[6])
+		case "fpr":
+			if currentFP == "" {
+				currentFP = parts[9]
+			}
+		case "uid":
+			if currentFP != "" {
+				keys = append(keys, DiscoveredKey{
+					Type:        "gpg",
+					Ref:         currentFP,
+					Description: parts[9],
+					Expiry:      currentExpiry,
+				})
+				currentFP = "" // one entry per key using the primary UID
+			}
+		}
+	}
+	return keys, nil
+}
+
+// parseGPGExpiry converts a GPG colon-format expiry field (Unix timestamp or
+// empty) into an RFC3339 date string, or returns empty if there is no expiry.
+func parseGPGExpiry(field string) string {
+	if field == "" {
+		return ""
+	}
+	ts, err := strconv.ParseInt(field, 10, 64)
+	if err != nil {
+		return ""
+	}
+	return time.Unix(ts, 0).UTC().Format(time.RFC3339)
 }
 
 func (g *gpgAdapter) Decrypt(_ string, ciphertext []byte) ([]byte, error) {

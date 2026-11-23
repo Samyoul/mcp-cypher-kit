@@ -11,4 +11,5 @@ func Register(s *mcp.Server) {
 	registerCert(s)
 	registerKeyRegistry(s)
 	registerKeyOps(s)
+	registerKeyDiscover(s)
 }

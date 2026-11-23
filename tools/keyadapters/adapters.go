@@ -16,6 +16,20 @@ type Adapter interface {
 	Decrypt(ref string, ciphertext []byte) ([]byte, error)
 }
 
+// DiscoveredKey is a key found during auto-discovery.
+type DiscoveredKey struct {
+	Type        string `json:"type"`
+	Ref         string `json:"ref"`
+	Description string `json:"description,omitempty"`
+	Expiry      string `json:"expiry,omitempty"` // RFC3339 date, or empty if no expiry
+}
+
+// Discoverer is an optional extension of Adapter for key types that can
+// enumerate available keys from their underlying key store.
+type Discoverer interface {
+	Discover() ([]DiscoveredKey, error)
+}
+
 // AdapterFor returns the Adapter implementation for the given key type.
 func AdapterFor(keyType string) (Adapter, error) {
 	switch keyType {

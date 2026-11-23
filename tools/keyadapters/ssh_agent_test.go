@@ -125,3 +125,52 @@ func TestSSHAgentAdapter_NewAdapter_SockNotSet(t *testing.T) {
 		t.Error("expected error when SSH_AUTH_SOCK is not set")
 	}
 }
+
+func TestSSHAgentAdapter_Discover(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	kr := agent.NewKeyring()
+	if err := kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "discover-key"}); err != nil {
+		t.Fatalf("add key: %v", err)
+	}
+
+	b := newInMemoryAgentBackend(kr)
+	keys, err := b.Discover()
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if len(keys) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(keys))
+	}
+	if keys[0].Ref != "discover-key" {
+		t.Errorf("expected ref discover-key, got %q", keys[0].Ref)
+	}
+	if keys[0].Type != "ssh-agent" {
+		t.Errorf("expected type ssh-agent, got %q", keys[0].Type)
+	}
+}
+
+func TestSSHAgentAdapter_Discover_FallbackToFingerprint(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	kr := agent.NewKeyring()
+	if err := kr.Add(agent.AddedKey{PrivateKey: priv, Comment: ""}); err != nil {
+		t.Fatalf("add key: %v", err)
+	}
+
+	b := newInMemoryAgentBackend(kr)
+	keys, err := b.Discover()
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if len(keys) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(keys))
+	}
+	if len(keys[0].Ref) < 7 || keys[0].Ref[:7] != "SHA256:" {
+		t.Errorf("expected SHA256 fingerprint ref, got %q", keys[0].Ref)
+	}
+}

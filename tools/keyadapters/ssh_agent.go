@@ -83,6 +83,33 @@ func (s *sshAgentAdapter) Verify(ref string, data, sigBytes []byte) (bool, error
 	return true, nil
 }
 
+func (s *sshAgentAdapter) Discover() ([]DiscoveredKey, error) {
+	ag, close, err := s.dial()
+	if err != nil {
+		return nil, err
+	}
+	defer close()
+
+	agentKeys, err := ag.List()
+	if err != nil {
+		return nil, fmt.Errorf("could not list ssh-agent keys: %w", err)
+	}
+
+	keys := make([]DiscoveredKey, 0, len(agentKeys))
+	for _, key := range agentKeys {
+		ref := key.Comment
+		if ref == "" {
+			ref = ssh.FingerprintSHA256(key)
+		}
+		keys = append(keys, DiscoveredKey{
+			Type:        "ssh-agent",
+			Ref:         ref,
+			Description: fmt.Sprintf("%s %s", key.Type(), ssh.FingerprintSHA256(key)),
+		})
+	}
+	return keys, nil
+}
+
 func (s *sshAgentAdapter) Encrypt(_ string, _ []byte) ([]byte, error) {
 	return nil, errOpNotSupported
 }
