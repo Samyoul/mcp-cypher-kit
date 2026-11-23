@@ -11,4 +11,5 @@ func Register(s *mcp.Server) {
 	registerECDSA(s)
 	registerCert(s)
 	registerKeyRegistry(s)
+	registerKeyOps(s)
 }
