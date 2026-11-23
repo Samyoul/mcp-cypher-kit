@@ -138,6 +138,22 @@ func parseGPGExpiry(field string) string {
 	return time.Unix(ts, 0).UTC().Format(time.RFC3339)
 }
 
+func (g *gpgAdapter) Annotate(keys []DiscoveredKey) {
+	out, err := exec.Command("git", "config", "--global", "user.signingkey").Output()
+	if err != nil {
+		return
+	}
+	signingKey := strings.ToUpper(strings.TrimSpace(string(out)))
+	if signingKey == "" {
+		return
+	}
+	for i := range keys {
+		if strings.HasSuffix(strings.ToUpper(keys[i].Ref), signingKey) {
+			keys[i].GitSigningKey = true
+		}
+	}
+}
+
 func (g *gpgAdapter) Decrypt(_ string, ciphertext []byte) ([]byte, error) {
 	cmd := exec.Command("gpg",
 		"--batch", "--yes",

@@ -130,6 +130,29 @@ func TestGPGAdapter_NewAdapter_GPGNotFound(t *testing.T) {
 	}
 }
 
+func TestGPGAdapter_Annotate_GitSigningKey(t *testing.T) {
+	// Write a ~/.gitconfig in a temp HOME with a known short key ID.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tsigningkey = DEADBEEF\n"), 0o600); err != nil {
+		t.Fatalf("write gitconfig: %v", err)
+	}
+	t.Setenv("HOME", home)
+
+	keys := []DiscoveredKey{
+		{Type: "gpg", Ref: "AABBCCDDEEFF00001111222233334444DEADBEEF"},
+		{Type: "gpg", Ref: "DEADBEEF00001111FFFFFFFFFFFFFFFFFFFFFFFF"},
+	}
+	a := &gpgAdapter{}
+	a.Annotate(keys)
+
+	if !keys[0].GitSigningKey {
+		t.Error("expected first key (ref ends with DEADBEEF) to be marked as git signing key")
+	}
+	if keys[1].GitSigningKey {
+		t.Error("expected second key not to be marked as git signing key")
+	}
+}
+
 func TestGPGAdapter_Discover(t *testing.T) {
 	setupGPGTestKey(t)
 	a := &gpgAdapter{}

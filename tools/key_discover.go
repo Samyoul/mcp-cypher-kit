@@ -2,11 +2,10 @@ package tools
 
 import (
 	"context"
-	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -54,7 +53,6 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 	}
 
 	annotateExpired(discovered)
-	annotateGitSigningKey(discovered)
 
 	result := map[string]any{
 		"discovered": discovered,
@@ -80,26 +78,6 @@ func annotateExpired(keys []keyadapters.DiscoveredKey) {
 		}
 		if t.Before(now) {
 			keys[i].Expired = true
-		}
-	}
-}
-
-// annotateGitSigningKey reads git config user.signingkey and marks the
-// matching discovered key. Git stores either a full fingerprint or a short
-// key ID (last N hex chars); we match by checking if the ref ends with the
-// configured value (case-insensitive).
-func annotateGitSigningKey(keys []keyadapters.DiscoveredKey) {
-	out, err := exec.Command("git", "config", "--global", "user.signingkey").Output()
-	if err != nil {
-		return
-	}
-	signingKey := strings.ToUpper(strings.TrimSpace(string(out)))
-	if signingKey == "" {
-		return
-	}
-	for i := range keys {
-		if strings.HasSuffix(strings.ToUpper(keys[i].Ref), signingKey) {
-			keys[i].GitSigningKey = true
 		}
 	}
 }

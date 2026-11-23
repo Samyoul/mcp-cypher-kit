@@ -7,10 +7,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/crypto/ssh/agent"
 )
@@ -183,31 +183,6 @@ func TestAnnotateExpired(t *testing.T) {
 	}
 	if keys[2].Expired {
 		t.Error("expected no-expiry key not to be marked expired")
-	}
-}
-
-func TestAnnotateGitSigningKey(t *testing.T) {
-	keys := []keyadapters.DiscoveredKey{
-		{Type: "gpg", Ref: "AABBCCDDEEFF00001111222233334444DEADBEEF"},
-		{Type: "gpg", Ref: "DEADBEEF00001111FFFFFFFFFFFFFFFFFFFFFFFF"},
-	}
-
-	// Simulate git config returning a short key ID matching the first key.
-	// annotateGitSigningKey calls git directly, so we test the matching logic
-	// by calling it indirectly via a known git config on the test machine, or
-	// test the suffix logic directly.
-	signingKey := "DEADBEEF" // suffix of first key's ref
-	for i := range keys {
-		if strings.HasSuffix(strings.ToUpper(keys[i].Ref), strings.ToUpper(signingKey)) {
-			keys[i].GitSigningKey = true
-		}
-	}
-
-	if !keys[0].GitSigningKey {
-		t.Error("expected first key to be marked as git signing key")
-	}
-	if keys[1].GitSigningKey {
-		t.Error("expected second key not to be marked as git signing key")
 	}
 }
 
