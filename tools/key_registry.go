@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"gopkg.in/yaml.v3"
 )
 
 var validKeyName = regexp.MustCompile(`^[a-zA-Z0-9_\-]{1,64}$`)
@@ -22,20 +22,20 @@ var validKeyTypes = map[string]bool{
 }
 
 type keyEntry struct {
-	Type        string `json:"type"`
-	Ref         string `json:"ref"`
-	Description string `json:"description,omitempty"`
-	AddedAt     string `json:"added_at"`
+	Type        string `yaml:"type"`
+	Ref         string `yaml:"ref"`
+	Description string `yaml:"description,omitempty"`
+	AddedAt     string `yaml:"added_at"`
 }
 
 type keyRegistry struct {
-	Keys map[string]keyEntry `json:"keys"`
+	Keys map[string]keyEntry `yaml:"keys"`
 }
 
 type keyRegisterArgs struct {
-	Name        string `json:"name"        jsonschema:"friendly name for the key (alphanumeric, hyphens, underscores; max 64 chars)"`
-	Type        string `json:"type"        jsonschema:"key reference type: gpg, ssh-agent, keychain, or env"`
-	Ref         string `json:"ref"         jsonschema:"key reference: GPG fingerprint, ssh-agent label, keychain label, or env var name"`
+	Name        string `json:"name"                  jsonschema:"friendly name for the key (alphanumeric, hyphens, underscores; max 64 chars)"`
+	Type        string `json:"type"                  jsonschema:"key reference type: gpg, ssh-agent, keychain, or env"`
+	Ref         string `json:"ref"                   jsonschema:"key reference: GPG fingerprint, ssh-agent label, keychain label, or env var name"`
 	Description string `json:"description,omitempty" jsonschema:"optional human-readable description"`
 }
 
@@ -48,7 +48,7 @@ func configPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("could not determine home directory: %w", err)
 	}
-	return filepath.Join(home, ".config", "mcp-cypher-kit", "keys.json"), nil
+	return filepath.Join(home, ".config", "mcp-cypher-kit", "keys.yaml"), nil
 }
 
 func loadRegistry() (keyRegistry, error) {
@@ -64,7 +64,7 @@ func loadRegistry() (keyRegistry, error) {
 		return keyRegistry{}, fmt.Errorf("could not read key registry: %w", err)
 	}
 	var reg keyRegistry
-	if err := json.Unmarshal(data, &reg); err != nil {
+	if err := yaml.Unmarshal(data, &reg); err != nil {
 		return keyRegistry{}, fmt.Errorf("key registry is corrupt: %w", err)
 	}
 	if reg.Keys == nil {
@@ -81,7 +81,7 @@ func saveRegistry(reg keyRegistry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("could not create config directory: %w", err)
 	}
-	data, err := json.MarshalIndent(reg, "", "  ")
+	data, err := yaml.Marshal(reg)
 	if err != nil {
 		return fmt.Errorf("could not serialise key registry: %w", err)
 	}
@@ -121,10 +121,10 @@ func handleKeyRegister(_ context.Context, _ *mcp.CallToolRequest, args keyRegist
 		action = "updated"
 	}
 	return textResult(map[string]any{
-		"name":    args.Name,
-		"type":    args.Type,
-		"ref":     args.Ref,
-		"action":  action,
+		"name":   args.Name,
+		"type":   args.Type,
+		"ref":    args.Ref,
+		"action": action,
 	})
 }
 
@@ -180,10 +180,10 @@ func handleKeyRemove(_ context.Context, _ *mcp.CallToolRequest, args keyRemoveAr
 	})
 }
 
-func registerKeyring(s *mcp.Server) {
+func registerKeyRegistry(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "key_register",
-		Description: "Register a named key reference in the local key registry (~/.config/mcp-cypher-kit/keys.json). Supports gpg (GPG fingerprint), ssh-agent (label), keychain (macOS/system keychain label), and env (environment variable name). If the name already exists it is overwritten.",
+		Description: "Register a named key reference in the local key registry (~/.config/mcp-cypher-kit/keys.yaml). Supports gpg (GPG fingerprint), ssh-agent (label), keychain (macOS/system keychain label), and env (environment variable name). If the name already exists it is overwritten.",
 	}, handleKeyRegister)
 
 	mcp.AddTool(s, &mcp.Tool{

@@ -367,7 +367,8 @@ func TestLoadRegistry_CorruptFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+	// Unclosed flow mapping is invalid YAML syntax.
+	if err := os.WriteFile(path, []byte("keys: {unclosed"), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
@@ -379,7 +380,7 @@ func TestLoadRegistry_CorruptFile(t *testing.T) {
 
 // --- end-to-end ---
 
-func TestKeyring_E2E(t *testing.T) {
+func TestKeyRegistry_E2E(t *testing.T) {
 	withTempRegistry(t)
 	cs := newTestServer(t)
 
