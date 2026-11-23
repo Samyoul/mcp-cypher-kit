@@ -12,6 +12,13 @@ import (
 // --recipient.
 type gpgAdapter struct{}
 
+func newGPGAdapter() (*gpgAdapter, error) {
+	if _, err := exec.LookPath("gpg"); err != nil {
+		return nil, fmt.Errorf("gpg binary not found in PATH: %w", err)
+	}
+	return &gpgAdapter{}, nil
+}
+
 func (g *gpgAdapter) Sign(ref string, data []byte) ([]byte, error) {
 	cmd := exec.Command("gpg",
 		"--batch", "--yes",

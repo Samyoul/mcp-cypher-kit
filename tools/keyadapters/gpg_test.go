@@ -1,0 +1,131 @@
+package keyadapters
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func skipIfNoGPG(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("gpg"); err != nil {
+		t.Skip("gpg not in PATH")
+	}
+}
+
+// setupGPGTestKey creates a temporary GNUPGHOME, generates a test key, and
+// returns the key fingerprint. Sets GNUPGHOME for the duration of the test.
+func setupGPGTestKey(t *testing.T) string {
+	t.Helper()
+	skipIfNoGPG(t)
+
+	// Use /tmp directly to keep the socket path short (macOS limit ~104 chars).
+	gnupgHome, err := os.MkdirTemp("/tmp", "gpgtest")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	if err := os.Chmod(gnupgHome, 0o700); err != nil {
+		t.Fatalf("chmod gnupghome: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(gnupgHome) })
+	t.Setenv("GNUPGHOME", gnupgHome)
+
+	batchFile := filepath.Join(gnupgHome, "keygen.batch")
+	batch := `%no-protection
+Key-Type: RSA
+Key-Length: 2048
+Subkey-Type: RSA
+Subkey-Length: 2048
+Name-Real: Test Key
+Name-Email: test@example.com
+Expire-Date: 0
+%commit
+`
+	if err = os.WriteFile(batchFile, []byte(batch), 0o600); err != nil {
+		t.Fatalf("write batch file: %v", err)
+	}
+
+	cmd := exec.Command("gpg", "--batch", "--gen-key", batchFile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("gpg gen-key: %v: %s", err, out)
+	}
+
+	cmd = exec.Command("gpg", "--list-keys", "--with-colons")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("gpg list-keys: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, "fpr:") {
+			parts := strings.Split(line, ":")
+			if len(parts) >= 10 && parts[9] != "" {
+				return parts[9]
+			}
+		}
+	}
+	t.Fatal("could not find fingerprint in gpg output")
+	return ""
+}
+
+func TestGPGAdapter_SignVerify_Roundtrip(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+	data := []byte("hello world")
+
+	sig, err := a.Sign(fingerprint, data)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	ok, err := a.Verify(fingerprint, data, sig)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if !ok {
+		t.Error("expected verification to succeed")
+	}
+}
+
+func TestGPGAdapter_Verify_WrongData(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	sig, err := a.Sign(fingerprint, []byte("original"))
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	ok, err := a.Verify(fingerprint, []byte("tampered"), sig)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	if ok {
+		t.Error("expected verification to fail for wrong data")
+	}
+}
+
+func TestGPGAdapter_EncryptDecrypt_Roundtrip(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+	plaintext := []byte("secret message")
+
+	ciphertext, err := a.Encrypt(fingerprint, plaintext)
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	got, err := a.Decrypt(fingerprint, ciphertext)
+	if err != nil {
+		t.Fatalf("decrypt: %v", err)
+	}
+	if string(got) != string(plaintext) {
+		t.Errorf("decrypt roundtrip: got %q, want %q", got, plaintext)
+	}
+}
+
+func TestGPGAdapter_NewAdapter_GPGNotFound(t *testing.T) {
+	t.Setenv("PATH", "")
+	_, err := newGPGAdapter()
+	if err == nil {
+		t.Error("expected error when gpg not in PATH")
+	}
+}
