@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"os/exec"
+	"strings"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -47,6 +49,8 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 		discovered = []keyadapters.DiscoveredKey{}
 	}
 
+	annotateGitSigningKey(discovered)
+
 	result := map[string]any{
 		"discovered": discovered,
 		"count":      len(discovered),
@@ -56,6 +60,26 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 		result["skipped"] = skipped
 	}
 	return textResult(result)
+}
+
+// annotateGitSigningKey reads git config user.signingkey and marks the
+// matching discovered key. Git stores either a full fingerprint or a short
+// key ID (last N hex chars); we match by checking if the ref ends with the
+// configured value (case-insensitive).
+func annotateGitSigningKey(keys []keyadapters.DiscoveredKey) {
+	out, err := exec.Command("git", "config", "--global", "user.signingkey").Output()
+	if err != nil {
+		return
+	}
+	signingKey := strings.ToUpper(strings.TrimSpace(string(out)))
+	if signingKey == "" {
+		return
+	}
+	for i := range keys {
+		if strings.HasSuffix(strings.ToUpper(keys[i].Ref), signingKey) {
+			keys[i].GitSigningKey = true
+		}
+	}
 }
 
 func registerKeyDiscover(s *mcp.Server) {

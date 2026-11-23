@@ -18,10 +18,11 @@ type Adapter interface {
 
 // DiscoveredKey is a key found during auto-discovery.
 type DiscoveredKey struct {
-	Type        string `json:"type"`
-	Ref         string `json:"ref"`
-	Description string `json:"description,omitempty"`
-	Expiry      string `json:"expiry,omitempty"` // RFC3339 date, or empty if no expiry
+	Type          string `json:"type"`
+	Ref           string `json:"ref"`
+	Description   string `json:"description,omitempty"`
+	Expiry        string `json:"expiry,omitempty"`          // RFC3339 date, or empty if no expiry
+	GitSigningKey bool   `json:"git_signing_key,omitempty"` // true if this key matches git config user.signingkey
 }
 
 // Discoverer is an optional extension of Adapter for key types that can
