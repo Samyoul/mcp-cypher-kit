@@ -167,6 +167,25 @@ func TestHandleKeyDiscover_SkipsUnavailableSources(t *testing.T) {
 	}
 }
 
+func TestAnnotateExpired(t *testing.T) {
+	keys := []keyadapters.DiscoveredKey{
+		{Ref: "past", Expiry: "2000-01-01T00:00:00Z"},
+		{Ref: "future", Expiry: "2099-01-01T00:00:00Z"},
+		{Ref: "no-expiry"},
+	}
+	annotateExpired(keys)
+
+	if !keys[0].Expired {
+		t.Error("expected past key to be marked expired")
+	}
+	if keys[1].Expired {
+		t.Error("expected future key not to be marked expired")
+	}
+	if keys[2].Expired {
+		t.Error("expected no-expiry key not to be marked expired")
+	}
+}
+
 func TestAnnotateGitSigningKey(t *testing.T) {
 	keys := []keyadapters.DiscoveredKey{
 		{Type: "gpg", Ref: "AABBCCDDEEFF00001111222233334444DEADBEEF"},

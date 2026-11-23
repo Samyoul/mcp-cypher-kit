@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -49,6 +50,7 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 		discovered = []keyadapters.DiscoveredKey{}
 	}
 
+	annotateExpired(discovered)
 	annotateGitSigningKey(discovered)
 
 	result := map[string]any{
@@ -60,6 +62,23 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 		result["skipped"] = skipped
 	}
 	return textResult(result)
+}
+
+// annotateExpired marks keys whose expiry date is in the past.
+func annotateExpired(keys []keyadapters.DiscoveredKey) {
+	now := time.Now().UTC()
+	for i := range keys {
+		if keys[i].Expiry == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, keys[i].Expiry)
+		if err != nil {
+			continue
+		}
+		if t.Before(now) {
+			keys[i].Expired = true
+		}
+	}
 }
 
 // annotateGitSigningKey reads git config user.signingkey and marks the
