@@ -8,7 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
+	"github.com/Samyoul/mcp-cypher-kit/tools/keybackends"
+
 	"golang.org/x/crypto/ssh/agent"
 )
 
@@ -112,7 +113,7 @@ func TestDiscover_SkipsUnavailableSources(t *testing.T) {
 }
 
 func TestAnnotateExpired(t *testing.T) {
-	keys := []keyadapters.DiscoveredKey{
+	keys := []keybackends.DiscoveredKey{
 		{Ref: "past", Expiry: "2000-01-01T00:00:00Z"},
 		{Ref: "future", Expiry: "2099-01-01T00:00:00Z"},
 		{Ref: "no-expiry"},

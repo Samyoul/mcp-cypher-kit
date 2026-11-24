@@ -3,10 +3,10 @@ package keys
 import (
 	"fmt"
 
-	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
+	"github.com/Samyoul/mcp-cypher-kit/tools/keybackends"
 )
 
-func resolveAdapter(name string) (keyadapters.Adapter, Entry, error) {
+func resolveAdapter(name string) (keybackends.Adapter, Entry, error) {
 	reg, err := loadRegistry()
 	if err != nil {
 		return nil, Entry{}, err
@@ -15,7 +15,7 @@ func resolveAdapter(name string) (keyadapters.Adapter, Entry, error) {
 	if !ok {
 		return nil, Entry{}, fmt.Errorf("no key registered with name %q", name)
 	}
-	backend, err := keyadapters.AdapterFor(entry.Type)
+	backend, err := keybackends.AdapterFor(entry.Type)
 	if err != nil {
 		return nil, Entry{}, err
 	}
