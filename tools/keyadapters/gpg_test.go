@@ -145,10 +145,10 @@ func TestGPGAdapter_Annotate_GitSigningKey(t *testing.T) {
 	a := &gpgAdapter{}
 	a.Annotate(keys)
 
-	if !keys[0].GitSigningKey {
+	if keys[0].GPG == nil || !keys[0].GPG.SigningKey {
 		t.Error("expected first key (ref ends with DEADBEEF) to be marked as git signing key")
 	}
-	if keys[1].GitSigningKey {
+	if keys[1].GPG != nil && keys[1].GPG.SigningKey {
 		t.Error("expected second key not to be marked as git signing key")
 	}
 }
@@ -167,10 +167,10 @@ func TestGPGAdapter_Annotate_GPGDefaultKey(t *testing.T) {
 	a := &gpgAdapter{}
 	a.Annotate(keys)
 
-	if !keys[0].GPGDefaultKey {
+	if keys[0].GPG == nil || !keys[0].GPG.DefaultKey {
 		t.Error("expected first key (ref ends with DEADBEEF) to be marked as gpg default key")
 	}
-	if keys[1].GPGDefaultKey {
+	if keys[1].GPG != nil && keys[1].GPG.DefaultKey {
 		t.Error("expected second key not to be marked as gpg default key")
 	}
 }
@@ -188,7 +188,7 @@ func TestGPGAdapter_Annotate_GPGDefaultKey_NotSet(t *testing.T) {
 	a := &gpgAdapter{}
 	a.Annotate(keys)
 
-	if keys[0].GPGDefaultKey {
+	if keys[0].GPG != nil && keys[0].GPG.DefaultKey {
 		t.Error("expected no gpg_default_key annotation when default-key is not set")
 	}
 }

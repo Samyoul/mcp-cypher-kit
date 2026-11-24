@@ -135,7 +135,10 @@ func (s *sshAgentAdapter) Annotate(keys []DiscoveredKey) {
 	for i := range keys {
 		for fp, paths := range fpToFiles {
 			if strings.Contains(keys[i].Description, fp) {
-				keys[i].SSHIdentityFiles = append(keys[i].SSHIdentityFiles, paths...)
+				if keys[i].SSH == nil {
+					keys[i].SSH = &SSHAnnotations{}
+				}
+				keys[i].SSH.IdentityFiles = append(keys[i].SSH.IdentityFiles, paths...)
 			}
 		}
 	}

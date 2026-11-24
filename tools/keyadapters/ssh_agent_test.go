@@ -199,8 +199,8 @@ func TestSSHAgentAdapter_Annotate_NoIdentityFiles(t *testing.T) {
 	t.Setenv("HOME", dir) // no .ssh/config exists
 	b.Annotate(keys)
 
-	if keys[0].SSHIdentityFiles != nil {
-		t.Errorf("expected no ssh identity files, got %v", keys[0].SSHIdentityFiles)
+	if keys[0].SSH != nil {
+		t.Errorf("expected no ssh annotations, got %+v", keys[0].SSH)
 	}
 }
 

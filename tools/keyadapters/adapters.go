@@ -18,14 +18,24 @@ type Adapter interface {
 
 // DiscoveredKey is a key found during auto-discovery.
 type DiscoveredKey struct {
-	Type          string `json:"type"`
-	Ref           string `json:"ref"`
-	Description   string `json:"description,omitempty"`
-	Expiry        string `json:"expiry,omitempty"`          // RFC3339 date, or empty if no expiry
-	Expired          bool     `json:"expired,omitempty"`            // true if the key's expiry date is in the past
-	GitSigningKey    bool     `json:"git_signing_key,omitempty"`    // true if this key matches git config user.signingkey
-	GPGDefaultKey    bool     `json:"gpg_default_key,omitempty"`    // true if this key is set as default-key in gpg.conf
-	SSHIdentityFiles []string `json:"ssh_identity_files,omitempty"` // ~/.ssh/config IdentityFile paths that reference this key
+	Type        string          `json:"type"`
+	Ref         string          `json:"ref"`
+	Description string          `json:"description,omitempty"`
+	Expiry      string          `json:"expiry,omitempty"` // RFC3339 date, or empty if no expiry
+	Expired     bool            `json:"expired,omitempty"`
+	GPG         *GPGAnnotations `json:"gpg,omitempty"`
+	SSH         *SSHAnnotations `json:"ssh,omitempty"`
+}
+
+// GPGAnnotations holds GPG-specific metadata for a discovered key.
+type GPGAnnotations struct {
+	SigningKey bool `json:"signing_key,omitempty"` // matches git config user.signingkey
+	DefaultKey bool `json:"default_key,omitempty"` // set as default-key in gpg.conf
+}
+
+// SSHAnnotations holds SSH-specific metadata for a discovered key.
+type SSHAnnotations struct {
+	IdentityFiles []string `json:"identity_files,omitempty"` // ~/.ssh/config IdentityFile paths that reference this key
 }
 
 // Discoverer is an optional extension of Adapter for key types that can

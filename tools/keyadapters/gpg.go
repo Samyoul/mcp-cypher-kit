@@ -154,7 +154,10 @@ func (g *gpgAdapter) annotateGitSigningKey(keys []DiscoveredKey) {
 	}
 	for i := range keys {
 		if strings.HasSuffix(strings.ToUpper(keys[i].Ref), signingKey) {
-			keys[i].GitSigningKey = true
+			if keys[i].GPG == nil {
+				keys[i].GPG = &GPGAnnotations{}
+			}
+			keys[i].GPG.SigningKey = true
 		}
 	}
 }
@@ -166,7 +169,10 @@ func (g *gpgAdapter) annotateGPGDefaultKey(keys []DiscoveredKey) {
 	}
 	for i := range keys {
 		if strings.HasSuffix(strings.ToUpper(keys[i].Ref), strings.ToUpper(defaultKey)) {
-			keys[i].GPGDefaultKey = true
+			if keys[i].GPG == nil {
+				keys[i].GPG = &GPGAnnotations{}
+			}
+			keys[i].GPG.DefaultKey = true
 		}
 	}
 }
