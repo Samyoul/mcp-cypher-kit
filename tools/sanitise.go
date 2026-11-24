@@ -1,0 +1,71 @@
+package tools
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+
+	"github.com/Samyoul/mcp-cypher-kit/tools/sanitise"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type sanitiseArgs struct {
+	Data string `json:"data,omitempty" jsonschema:"base64-encoded file content to sanitise; use instead of path"`
+	Path string `json:"path,omitempty" jsonschema:"path to a file to sanitise; the result is written back in-place and also returned as base64"`
+}
+
+func handleSanitise(_ context.Context, _ *mcp.CallToolRequest, args sanitiseArgs) (*mcp.CallToolResult, any, error) {
+	if args.Data == "" && args.Path == "" {
+		return errResult("provide either data (base64) or path")
+	}
+	if args.Data != "" && args.Path != "" {
+		return errResult("provide either data or path, not both")
+	}
+
+	var input []byte
+	var err error
+
+	if args.Path != "" {
+		input, err = os.ReadFile(args.Path)
+		if err != nil {
+			return errResult(fmt.Sprintf("could not read file: %v", err))
+		}
+	} else {
+		input, err = base64.StdEncoding.DecodeString(args.Data)
+		if err != nil {
+			return errResult(fmt.Sprintf("invalid base64 data: %v", err))
+		}
+	}
+
+	result, err := sanitise.Strip(input)
+	if err != nil {
+		return errResult(err.Error())
+	}
+
+	if args.Path != "" {
+		if err := os.WriteFile(args.Path, result.Data, 0o600); err != nil {
+			return errResult(fmt.Sprintf("could not write sanitised file: %v", err))
+		}
+	}
+
+	stripped := result.Stripped
+	if stripped == nil {
+		stripped = []string{}
+	}
+
+	return textResult(map[string]any{
+		"format":      result.Format,
+		"stripped":    stripped,
+		"data":        base64.StdEncoding.EncodeToString(result.Data),
+		"size_before": len(input),
+		"size_after":  len(result.Data),
+	})
+}
+
+func registerSanitise(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "sanitise",
+		Description: "Strip privacy-sensitive metadata from image files (JPEG, PNG) without re-encoding or altering image content. Removes EXIF (location, device, timestamps), XMP, IPTC, and comments. Accepts base64 file content or a file path; path input is written back in-place.",
+	}, handleSanitise)
+}

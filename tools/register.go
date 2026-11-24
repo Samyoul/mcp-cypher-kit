@@ -13,4 +13,5 @@ func Register(s *mcp.Server) {
 	registerKeyOps(s)
 	registerKeyDiscover(s)
 	registerHMAC(s)
+	registerSanitise(s)
 }
