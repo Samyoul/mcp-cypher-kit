@@ -1,5 +1,5 @@
 // Package sanitise strips privacy-sensitive metadata from files without
-// altering image content. Supported formats: JPEG, PNG.
+// altering image content. Supported formats: JPEG, PNG, PDF.
 package sanitise
 
 import (
@@ -9,7 +9,7 @@ import (
 
 // Result holds the outcome of a sanitise operation.
 type Result struct {
-	Format   string   // detected format: "jpeg", "png"
+	Format   string   // detected format: "jpeg", "png", "pdf"
 	Stripped []string // metadata types removed (empty slice if none found)
 	Data     []byte   // sanitised file content
 }
@@ -29,8 +29,14 @@ func Strip(data []byte) (*Result, error) {
 			return nil, err
 		}
 		return &Result{Format: "png", Stripped: stripped, Data: out}, nil
+	case isPDF(data):
+		out, stripped, err := stripPDF(data)
+		if err != nil {
+			return nil, err
+		}
+		return &Result{Format: "pdf", Stripped: stripped, Data: out}, nil
 	default:
-		return nil, errors.New("unsupported format: provide a JPEG or PNG file")
+		return nil, errors.New("unsupported format: provide a JPEG, PNG or PDF file")
 	}
 }
 

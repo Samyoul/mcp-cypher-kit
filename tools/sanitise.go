@@ -66,6 +66,6 @@ func handleSanitise(_ context.Context, _ *mcp.CallToolRequest, args sanitiseArgs
 func registerSanitise(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "sanitise",
-		Description: "Strip privacy-sensitive metadata from image files (JPEG, PNG) without re-encoding or altering image content. Removes EXIF (location, device, timestamps), XMP, IPTC, and comments. Accepts base64 file content or a file path; path input is written back in-place.",
+		Description: "Strip privacy-sensitive metadata from files (JPEG, PNG, PDF) without re-encoding or altering content. JPEG/PNG: removes EXIF (location, device, timestamps), XMP, IPTC, and comments. PDF: clears Info dictionary fields (Author, Title, Subject, Keywords, Creator) and the catalog XMP stream. Accepts base64 file content or a file path; path input is written back in-place.",
 	}, handleSanitise)
 }
