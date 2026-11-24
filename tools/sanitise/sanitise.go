@@ -1,5 +1,5 @@
 // Package sanitise strips privacy-sensitive metadata from files without
-// altering image content. Supported formats: JPEG, PNG, GIF, PDF, DOCX, XLSX, PPTX.
+// altering image content. Supported formats: JPEG, PNG, GIF, TIFF, PDF, DOCX, XLSX, PPTX.
 package sanitise
 
 import (
@@ -8,7 +8,7 @@ import (
 
 // Result holds the outcome of a sanitise operation.
 type Result struct {
-	Format   string   // detected format: "jpeg", "png", "gif", "pdf", "docx", "xlsx", "pptx", "office"
+	Format   string   // detected format: "jpeg", "png", "gif", "tiff", "pdf", "docx", "xlsx", "pptx", "office"
 	Stripped []string // metadata types removed (empty slice if none found)
 	Data     []byte   // sanitised file content
 }
@@ -34,6 +34,12 @@ func Strip(data []byte) (*Result, error) {
 			return nil, err
 		}
 		return &Result{Format: "gif", Stripped: stripped, Data: out}, nil
+	case isTIFF(data):
+		out, stripped, err := stripTIFF(data)
+		if err != nil {
+			return nil, err
+		}
+		return &Result{Format: "tiff", Stripped: stripped, Data: out}, nil
 	case isPDF(data):
 		out, stripped, err := stripPDF(data)
 		if err != nil {
@@ -47,6 +53,6 @@ func Strip(data []byte) (*Result, error) {
 		}
 		return &Result{Format: format, Stripped: stripped, Data: out}, nil
 	default:
-		return nil, errors.New("unsupported format: provide a JPEG, PNG, GIF, PDF, DOCX, XLSX or PPTX file")
+		return nil, errors.New("unsupported format: provide a JPEG, PNG, GIF, TIFF, PDF, DOCX, XLSX or PPTX file")
 	}
 }
