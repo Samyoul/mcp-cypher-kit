@@ -141,6 +141,7 @@ func parseGPGExpiry(field string) string {
 func (g *gpgAdapter) Annotate(keys []DiscoveredKey) {
 	g.annotateGitSigningKey(keys)
 	g.annotateGPGDefaultKey(keys)
+	g.annotateGitIdentity(keys)
 }
 
 func (g *gpgAdapter) annotateGitSigningKey(keys []DiscoveredKey) {
@@ -157,7 +158,7 @@ func (g *gpgAdapter) annotateGitSigningKey(keys []DiscoveredKey) {
 			if keys[i].GPG == nil {
 				keys[i].GPG = &GPGAnnotations{}
 			}
-			keys[i].GPG.SigningKey = true
+			keys[i].GPG.GitSigningKey = true
 		}
 	}
 }
@@ -173,6 +174,25 @@ func (g *gpgAdapter) annotateGPGDefaultKey(keys []DiscoveredKey) {
 				keys[i].GPG = &GPGAnnotations{}
 			}
 			keys[i].GPG.DefaultKey = true
+		}
+	}
+}
+
+func (g *gpgAdapter) annotateGitIdentity(keys []DiscoveredKey) {
+	out, err := exec.Command("git", "config", "--global", "user.email").Output()
+	if err != nil {
+		return
+	}
+	email := strings.TrimSpace(string(out))
+	if email == "" {
+		return
+	}
+	for i := range keys {
+		if strings.Contains(keys[i].Description, email) {
+			if keys[i].GPG == nil {
+				keys[i].GPG = &GPGAnnotations{}
+			}
+			keys[i].GPG.GitIdentity = true
 		}
 	}
 }

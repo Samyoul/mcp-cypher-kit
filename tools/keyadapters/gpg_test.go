@@ -145,10 +145,10 @@ func TestGPGAdapter_Annotate_GitSigningKey(t *testing.T) {
 	a := &gpgAdapter{}
 	a.Annotate(keys)
 
-	if keys[0].GPG == nil || !keys[0].GPG.SigningKey {
+	if keys[0].GPG == nil || !keys[0].GPG.GitSigningKey {
 		t.Error("expected first key (ref ends with DEADBEEF) to be marked as git signing key")
 	}
-	if keys[1].GPG != nil && keys[1].GPG.SigningKey {
+	if keys[1].GPG != nil && keys[1].GPG.GitSigningKey {
 		t.Error("expected second key not to be marked as git signing key")
 	}
 }
@@ -190,6 +190,91 @@ func TestGPGAdapter_Annotate_GPGDefaultKey_NotSet(t *testing.T) {
 
 	if keys[0].GPG != nil && keys[0].GPG.DefaultKey {
 		t.Error("expected no gpg_default_key annotation when default-key is not set")
+	}
+}
+
+func TestGPGAdapter_Annotate_GitIdentity(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\temail = test@example.com\n"), 0o600); err != nil {
+		t.Fatalf("write gitconfig: %v", err)
+	}
+	t.Setenv("HOME", home)
+
+	keys := []DiscoveredKey{
+		{Type: "gpg", Ref: "AAAA", Description: "Test Key <test@example.com>"},
+		{Type: "gpg", Ref: "BBBB", Description: "Other Key <other@example.com>"},
+	}
+	a := &gpgAdapter{}
+	a.Annotate(keys)
+
+	if keys[0].GPG == nil || !keys[0].GPG.GitIdentity {
+		t.Error("expected first key (UID contains test@example.com) to be marked as git identity key")
+	}
+	if keys[1].GPG != nil && keys[1].GPG.GitIdentity {
+		t.Error("expected second key not to be marked as git identity key")
+	}
+}
+
+func TestGPGAdapter_Annotate_GitIdentity_NotSet(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Test\n"), 0o600); err != nil {
+		t.Fatalf("write gitconfig: %v", err)
+	}
+	t.Setenv("HOME", home)
+
+	keys := []DiscoveredKey{
+		{Type: "gpg", Ref: "AAAA", Description: "Test Key <test@example.com>"},
+	}
+	a := &gpgAdapter{}
+	a.Annotate(keys)
+
+	if keys[0].GPG != nil && keys[0].GPG.GitIdentity {
+		t.Error("expected no git_identity annotation when user.email is not set")
+	}
+}
+
+func TestGPGAdapter_Annotate_AllAnnotations(t *testing.T) {
+	// Set up HOME with a .gitconfig that sets both signingkey and email.
+	home := t.TempDir()
+	gitconfig := "[user]\n\tsigningkey = DEADBEEF\n\temail = test@example.com\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o600); err != nil {
+		t.Fatalf("write gitconfig: %v", err)
+	}
+	t.Setenv("HOME", home)
+
+	// Set up GNUPGHOME with a gpg.conf that sets default-key.
+	gnupgHome := t.TempDir()
+	if err := os.WriteFile(filepath.Join(gnupgHome, "gpg.conf"), []byte("default-key DEADBEEF\n"), 0o600); err != nil {
+		t.Fatalf("write gpg.conf: %v", err)
+	}
+	t.Setenv("GNUPGHOME", gnupgHome)
+
+	keys := []DiscoveredKey{
+		// First key matches all three: ref ends with DEADBEEF, UID contains the git email.
+		{Type: "gpg", Ref: "AABBCCDDEEFF00001111222233334444DEADBEEF", Description: "Test Key <test@example.com>"},
+		// Second key matches none.
+		{Type: "gpg", Ref: "FFFF000011112222333344445555666677778888", Description: "Other Key <other@example.com>"},
+	}
+	a := &gpgAdapter{}
+	a.Annotate(keys)
+
+	// First key should have all three annotations set.
+	if keys[0].GPG == nil {
+		t.Fatal("expected GPG annotations on first key, got nil")
+	}
+	if !keys[0].GPG.GitSigningKey {
+		t.Error("expected signing_key=true on first key")
+	}
+	if !keys[0].GPG.DefaultKey {
+		t.Error("expected default_key=true on first key")
+	}
+	if !keys[0].GPG.GitIdentity {
+		t.Error("expected git_identity=true on first key")
+	}
+
+	// Second key should have no annotations.
+	if keys[1].GPG != nil {
+		t.Errorf("expected no GPG annotations on second key, got %+v", keys[1].GPG)
 	}
 }
 

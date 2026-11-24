@@ -29,8 +29,9 @@ type DiscoveredKey struct {
 
 // GPGAnnotations holds GPG-specific metadata for a discovered key.
 type GPGAnnotations struct {
-	SigningKey bool `json:"signing_key,omitempty"` // matches git config user.signingkey
-	DefaultKey bool `json:"default_key,omitempty"` // set as default-key in gpg.conf
+	DefaultKey    bool `json:"default_key,omitempty"`     // set as default-key in gpg.conf
+	GitIdentity   bool `json:"git_identity,omitempty"`    // UID contains git config user.email
+	GitSigningKey bool `json:"git_signing_key,omitempty"` // matches git config user.signingkey
 }
 
 // SSHAnnotations holds SSH-specific metadata for a discovered key.
