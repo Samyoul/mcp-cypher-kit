@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/lestrrat-go/jwx/v3/jwk"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // serveJWKS starts a test HTTP server that returns body as the JWKS response.
@@ -72,182 +71,108 @@ func makeJWKSJSON(t *testing.T, keys ...jwk.Key) string {
 	return string(b)
 }
 
-// --- handleJWKSFetch ---
+// --- FetchKeys ---
 
-func TestJWKSFetch_SingleECKey(t *testing.T) {
+func TestFetchKeys_SingleECKey(t *testing.T) {
 	srv := serveJWKS(t, makeJWKSJSON(t, makeECPublicJWK(t)))
 
-	result, _, err := handleJWKSFetch(context.Background(), nil, jwksFetchArgs{URL: srv.URL})
+	keys, err := FetchKeys(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	if len(keys) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(keys))
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+	if keys[0].Kty != "EC" {
+		t.Errorf("expected kty=EC, got %q", keys[0].Kty)
 	}
-	if out["key_count"] != float64(1) {
-		t.Errorf("expected key_count=1, got %v", out["key_count"])
-	}
-	keys := out["keys"].([]any)
-	key := keys[0].(map[string]any)
-	if key["kty"] != "EC" {
-		t.Errorf("expected kty=EC, got %v", key["kty"])
-	}
-	if key["public_key_pem"] == "" {
+	if keys[0].PublicKeyPEM == "" {
 		t.Error("expected non-empty public_key_pem for EC key")
 	}
 }
 
-func TestJWKSFetch_SingleRSAKey(t *testing.T) {
+func TestFetchKeys_SingleRSAKey(t *testing.T) {
 	srv := serveJWKS(t, makeJWKSJSON(t, makeRSAPublicJWK(t)))
 
-	result, _, err := handleJWKSFetch(context.Background(), nil, jwksFetchArgs{URL: srv.URL})
+	keys, err := FetchKeys(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	if len(keys) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(keys))
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+	if keys[0].Kty != "RSA" {
+		t.Errorf("expected kty=RSA, got %q", keys[0].Kty)
 	}
-	if out["key_count"] != float64(1) {
-		t.Errorf("expected key_count=1, got %v", out["key_count"])
-	}
-	keys := out["keys"].([]any)
-	key := keys[0].(map[string]any)
-	if key["kty"] != "RSA" {
-		t.Errorf("expected kty=RSA, got %v", key["kty"])
-	}
-	if key["public_key_pem"] == "" {
+	if keys[0].PublicKeyPEM == "" {
 		t.Error("expected non-empty public_key_pem for RSA key")
 	}
 }
 
-func TestJWKSFetch_MultipleKeys(t *testing.T) {
+func TestFetchKeys_MultipleKeys(t *testing.T) {
 	srv := serveJWKS(t, makeJWKSJSON(t, makeECPublicJWK(t), makeECPublicJWK(t)))
 
-	result, _, err := handleJWKSFetch(context.Background(), nil, jwksFetchArgs{URL: srv.URL})
+	keys, err := FetchKeys(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["key_count"] != float64(2) {
-		t.Errorf("expected key_count=2, got %v", out["key_count"])
-	}
-	if len(out["keys"].([]any)) != 2 {
-		t.Errorf("expected 2 keys in array")
+	if len(keys) != 2 {
+		t.Errorf("expected 2 keys, got %d", len(keys))
 	}
 }
 
-func TestJWKSFetch_EmptyKeySet(t *testing.T) {
+func TestFetchKeys_EmptyKeySet(t *testing.T) {
 	srv := serveJWKS(t, `{"keys":[]}`)
 
-	result, _, err := handleJWKSFetch(context.Background(), nil, jwksFetchArgs{URL: srv.URL})
+	keys, err := FetchKeys(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["key_count"] != float64(0) {
-		t.Errorf("expected key_count=0, got %v", out["key_count"])
+	if len(keys) != 0 {
+		t.Errorf("expected 0 keys, got %d", len(keys))
 	}
 }
 
-func TestJWKSFetch_UnreachableURL(t *testing.T) {
-	result, _, err := handleJWKSFetch(context.Background(), nil, jwksFetchArgs{URL: "http://localhost:0/jwks"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for unreachable URL")
+func TestFetchKeys_UnreachableURL(t *testing.T) {
+	_, err := FetchKeys(context.Background(), "http://localhost:0/jwks")
+	if err == nil {
+		t.Error("expected error for unreachable URL")
 	}
 }
 
-func TestJWKSFetch_InvalidJWKSResponse(t *testing.T) {
+func TestFetchKeys_InvalidJWKSResponse(t *testing.T) {
 	srv := serveJWKS(t, "not json at all")
 
-	result, _, err := handleJWKSFetch(context.Background(), nil, jwksFetchArgs{URL: srv.URL})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for invalid JWKS JSON")
+	_, err := FetchKeys(context.Background(), srv.URL)
+	if err == nil {
+		t.Error("expected error for invalid JWKS JSON")
 	}
 }
 
-func TestJWKSFetch_KeyWithMetadata(t *testing.T) {
+func TestFetchKeys_KeyWithMetadata(t *testing.T) {
 	k := makeECPublicJWK(t)
 	k.Set("kid", "test-key-id")
 	k.Set("use", "sig")
 	k.Set("alg", "ES256")
 	srv := serveJWKS(t, makeJWKSJSON(t, k))
 
-	result, _, err := handleJWKSFetch(context.Background(), nil, jwksFetchArgs{URL: srv.URL})
+	keys, err := FetchKeys(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	if len(keys) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(keys))
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+	if keys[0].Kid != "test-key-id" {
+		t.Errorf("expected kid=test-key-id, got %q", keys[0].Kid)
 	}
-	keys := out["keys"].([]any)
-	key := keys[0].(map[string]any)
-	if key["kid"] != "test-key-id" {
-		t.Errorf("expected kid=test-key-id, got %v", key["kid"])
+	if keys[0].Use != "sig" {
+		t.Errorf("expected use=sig, got %q", keys[0].Use)
 	}
-	if key["use"] != "sig" {
-		t.Errorf("expected use=sig, got %v", key["use"])
+	if !strings.EqualFold(keys[0].Alg, "ES256") {
+		t.Errorf("expected alg=ES256, got %q", keys[0].Alg)
 	}
-	if !strings.EqualFold(key["alg"].(string), "ES256") {
-		t.Errorf("expected alg=ES256, got %v", key["alg"])
-	}
-}
-
-// --- end-to-end JSON test ---
-
-func TestJWKSFetch_E2E(t *testing.T) {
-	srv := serveJWKS(t, makeJWKSJSON(t, makeECPublicJWK(t)))
-	cs := newTestServer(t)
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "jwks_fetch",
-		Arguments: map[string]any{"url": srv.URL},
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["key_count"] != float64(1) {
-		t.Errorf("expected key_count=1, got %v", out["key_count"])
-	}
-	keys := out["keys"].([]any)
-	key := keys[0].(map[string]any)
-	if !strings.HasPrefix(key["public_key_pem"].(string), "-----BEGIN PUBLIC KEY-----") {
-		t.Errorf("expected PEM-encoded public key, got: %v", key["public_key_pem"])
+	if !strings.HasPrefix(keys[0].PublicKeyPEM, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PEM-encoded public key, got: %q", keys[0].PublicKeyPEM)
 	}
 }

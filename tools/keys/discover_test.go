@@ -3,15 +3,12 @@ package keys
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/crypto/ssh/agent"
 )
 
@@ -46,16 +43,7 @@ func startInMemorySSHAgent(t *testing.T, kr agent.Agent) string {
 	return sock
 }
 
-// extractTextResult pulls the JSON bytes out of the first text content item.
-func extractTextResult(t *testing.T, result *mcp.CallToolResult) []byte {
-	t.Helper()
-	if len(result.Content) == 0 {
-		t.Fatal("no content in result")
-	}
-	return []byte(result.Content[0].(*mcp.TextContent).Text)
-}
-
-func TestHandleKeyDiscover_SSHAgent_WithKey(t *testing.T) {
+func TestDiscover_SSHAgent_WithKey(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
@@ -66,51 +54,30 @@ func TestHandleKeyDiscover_SSHAgent_WithKey(t *testing.T) {
 	}
 	startInMemorySSHAgent(t, kr)
 
-	args := keyDiscoverArgs{Sources: []string{"ssh-agent"}}
-	result, _, err := handleKeyDiscover(nil, nil, args)
-	if err != nil {
-		t.Fatalf("handleKeyDiscover: %v", err)
-	}
+	discovered, checked, _ := Discover([]string{"ssh-agent"})
 
-	raw := extractTextResult(t, result)
-	var payload struct {
-		Discovered []keyadapters.DiscoveredKey `json:"discovered"`
-		Count      int                         `json:"count"`
-		Checked    []string                    `json:"checked"`
+	if len(discovered) != 1 {
+		t.Fatalf("expected 1 discovered key, got %d", len(discovered))
 	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("unmarshal result: %v", err)
+	if discovered[0].Ref != "discover-test" {
+		t.Errorf("expected ref=discover-test, got %q", discovered[0].Ref)
 	}
-	if payload.Count != 1 {
-		t.Errorf("expected count 1, got %d", payload.Count)
-	}
-	if len(payload.Discovered) != 1 || payload.Discovered[0].Ref != "discover-test" {
-		t.Errorf("unexpected discovered keys: %+v", payload.Discovered)
+	if len(checked) == 0 || checked[0] != "ssh-agent" {
+		t.Errorf("expected ssh-agent in checked, got %v", checked)
 	}
 }
 
-func TestHandleKeyDiscover_SSHAgent_NoKeys(t *testing.T) {
+func TestDiscover_SSHAgent_NoKeys(t *testing.T) {
 	startInMemorySSHAgent(t, agent.NewKeyring())
 
-	args := keyDiscoverArgs{Sources: []string{"ssh-agent"}}
-	result, _, err := handleKeyDiscover(nil, nil, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	discovered, _, _ := Discover([]string{"ssh-agent"})
 
-	raw := extractTextResult(t, result)
-	var payload struct {
-		Count int `json:"count"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("unmarshal result: %v", err)
-	}
-	if payload.Count != 0 {
-		t.Errorf("expected count 0, got %d", payload.Count)
+	if len(discovered) != 0 {
+		t.Errorf("expected 0 discovered keys, got %d", len(discovered))
 	}
 }
 
-func TestHandleKeyDiscover_SSHAgent_FallbackToFingerprint(t *testing.T) {
+func TestDiscover_SSHAgent_FallbackToFingerprint(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
@@ -121,49 +88,26 @@ func TestHandleKeyDiscover_SSHAgent_FallbackToFingerprint(t *testing.T) {
 	}
 	startInMemorySSHAgent(t, kr)
 
-	args := keyDiscoverArgs{Sources: []string{"ssh-agent"}}
-	result, _, err := handleKeyDiscover(nil, nil, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	discovered, _, _ := Discover([]string{"ssh-agent"})
 
-	raw := extractTextResult(t, result)
-	var payload struct {
-		Discovered []keyadapters.DiscoveredKey `json:"discovered"`
+	if len(discovered) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(discovered))
 	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("unmarshal result: %v", err)
-	}
-	if len(payload.Discovered) != 1 {
-		t.Fatalf("expected 1 key, got %d", len(payload.Discovered))
-	}
-	if len(payload.Discovered[0].Ref) < 7 || payload.Discovered[0].Ref[:7] != "SHA256:" {
-		t.Errorf("expected SHA256 fingerprint ref, got %q", payload.Discovered[0].Ref)
+	if len(discovered[0].Ref) < 7 || discovered[0].Ref[:7] != "SHA256:" {
+		t.Errorf("expected SHA256 fingerprint ref, got %q", discovered[0].Ref)
 	}
 }
 
-func TestHandleKeyDiscover_SkipsUnavailableSources(t *testing.T) {
+func TestDiscover_SkipsUnavailableSources(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 
-	args := keyDiscoverArgs{Sources: []string{"ssh-agent"}}
-	result, _, err := handleKeyDiscover(nil, nil, args)
-	if err != nil {
-		t.Fatalf("handleKeyDiscover should not return error for unavailable source: %v", err)
-	}
+	discovered, _, skipped := Discover([]string{"ssh-agent"})
 
-	raw := extractTextResult(t, result)
-	var payload struct {
-		Count   int               `json:"count"`
-		Skipped map[string]string `json:"skipped"`
+	if len(discovered) != 0 {
+		t.Errorf("expected 0 discovered keys, got %d", len(discovered))
 	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("unmarshal result: %v", err)
-	}
-	if payload.Count != 0 {
-		t.Errorf("expected count 0, got %d", payload.Count)
-	}
-	if _, ok := payload.Skipped["ssh-agent"]; !ok {
-		t.Errorf("expected ssh-agent in skipped, got %+v", payload.Skipped)
+	if _, ok := skipped["ssh-agent"]; !ok {
+		t.Errorf("expected ssh-agent in skipped, got %+v", skipped)
 	}
 }
 
@@ -186,22 +130,13 @@ func TestAnnotateExpired(t *testing.T) {
 	}
 }
 
-func TestHandleKeyDiscover_UnknownSource(t *testing.T) {
-	args := keyDiscoverArgs{Sources: []string{"does-not-exist"}}
-	result, _, err := handleKeyDiscover(nil, nil, args)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+func TestDiscover_UnknownSource(t *testing.T) {
+	discovered, _, skipped := Discover([]string{"does-not-exist"})
 
-	raw := extractTextResult(t, result)
-	var payload struct {
-		Count   int               `json:"count"`
-		Skipped map[string]string `json:"skipped"`
+	if len(discovered) != 0 {
+		t.Errorf("expected 0 discovered keys, got %d", len(discovered))
 	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("unmarshal result: %v", err)
-	}
-	if _, ok := payload.Skipped["does-not-exist"]; !ok {
-		t.Errorf("expected does-not-exist in skipped, got %+v", payload.Skipped)
+	if _, ok := skipped["does-not-exist"]; !ok {
+		t.Errorf("expected does-not-exist in skipped, got %+v", skipped)
 	}
 }

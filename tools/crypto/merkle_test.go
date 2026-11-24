@@ -1,16 +1,13 @@
 package crypto
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"testing"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // staticVectors holds pre-computed values for a 4-leaf tree with leaves sha256/keccak256("a".."d").
-// Generated once and hardcoded so tests are deterministic without relying on hashData being correct.
+// Generated once and hardcoded so tests are deterministic without relying on HashData being correct.
 //
 // Tree shape:
 //
@@ -98,12 +95,12 @@ var static16LeafVectors = map[string]struct {
 // 16-leaf tree, giving a mixed left/right path: left, right, left, right.
 var static16LeafLeaf5Vectors = map[string]struct {
 	leaf, root string
-	proof      []merkleProofNode
+	proof      []ProofNode
 }{
 	"sha256": {
 		leaf: "252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
 		root: "2eb4698fb52b0cd41d51e50f1878c2c23fdba3be61c73da456a8c40aea13003c",
-		proof: []merkleProofNode{
+		proof: []ProofNode{
 			{Hash: "3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea", Position: "left"},
 			{Hash: "140257c1540113794d2ae3394879e586ca5caebca19663ff87417892cf36fd23", Position: "right"},
 			{Hash: "14ede5e8e97ad9372327728f5099b95604a39593cac3bd38a343ad76205213e7", Position: "left"},
@@ -113,7 +110,7 @@ var static16LeafLeaf5Vectors = map[string]struct {
 	"keccak256": {
 		leaf: "d1e8aeb79500496ef3dc2e57ba746a8315d048b7a664a2bf948db4fa91960483",
 		root: "c5807e1060e07da1827f90799f65984a9d52b33d5011e7f43a7bc54f1194fd9b",
-		proof: []merkleProofNode{
+		proof: []ProofNode{
 			{Hash: "a8982c89d80987fb9a510e25981ee9170206be21af3c8e0eb312ef1d3382e761", Position: "left"},
 			{Hash: "e18a5c2ee5202ecdefed683f03145b1343304dbed01aecb94032b7f801844f0a", Position: "right"},
 			{Hash: "68203f90e9d07dc5859259d7536e87a6ba9d345f2552b5b9de2999ddce9ce1bf", Position: "left"},
@@ -122,64 +119,59 @@ var static16LeafLeaf5Vectors = map[string]struct {
 	},
 }
 
-// rawJSON4DeepProof is a 4-deep proof for leaf0 (sha256("a")) in a 16-leaf tree,
-// all siblings to the right.
-var rawJSON4DeepProof = json.RawMessage(`{
-	"leaf": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
-	"proof": [
-		{"hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "position": "right"},
-		{"hash": "bffe0b34dba16bc6fac17c08bac55d676cded5a4ade41fe2c9924a5dde8f3e5b", "position": "right"},
-		{"hash": "8e2c530a100033894555cde1c7d4e36f7c6e553ee3914022ec7a13e1196baed2", "position": "right"},
-		{"hash": "5a2419accdde223b023d7bd53f4c58758207598b227c31e92c4120593c9e4ca3", "position": "right"}
-	],
-	"root": "2eb4698fb52b0cd41d51e50f1878c2c23fdba3be61c73da456a8c40aea13003c",
-	"hash_algorithm": "sha256"
-}`)
+// verifyTestArgs holds inputs for callMerkleVerify.
+type verifyTestArgs struct {
+	Leaf          string
+	LeafIsRaw     bool
+	Proof         []ProofNode
+	Root          string
+	HashAlgorithm string
+	SortedPairs   bool
+}
 
-// rawJSONInvalidProof is a valid proof structure but with a corrupted root -- the
-// last byte is flipped so the computed root will not match.
-var rawJSONInvalidProof = json.RawMessage(`{
-	"leaf": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
-	"proof": [
-		{"hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "position": "right"},
-		{"hash": "bffe0b34dba16bc6fac17c08bac55d676cded5a4ade41fe2c9924a5dde8f3e5b", "position": "right"}
-	],
-	"root": "14ede5e8e97ad9372327728f5099b95604a39593cac3bd38a343ad76205213e8",
-	"hash_algorithm": "sha256"
-}`)
-
-// rawJSONRawTextInput uses leaf_is_raw=true with the plaintext "a"; the server hashes
-// it to sha256("a") before verifying the 2-node proof against the 4-leaf tree root.
-var rawJSONRawTextInput = json.RawMessage(`{
-	"leaf": "a",
-	"leaf_is_raw": true,
-	"proof": [
-		{"hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "position": "right"},
-		{"hash": "bffe0b34dba16bc6fac17c08bac55d676cded5a4ade41fe2c9924a5dde8f3e5b", "position": "right"}
-	],
-	"root": "14ede5e8e97ad9372327728f5099b95604a39593cac3bd38a343ad76205213e7",
-	"hash_algorithm": "sha256"
-}`)
-
-// newTestServer spins up the full registered server and returns a connected
-// client session. This exercises the JSON deserialisation path that the MCP
-// client uses, not just direct Go struct calls.
-func newTestServer(t *testing.T) *mcp.ClientSession {
+// callMerkleVerify is a test helper that calls VerifyMerkle and returns the result
+// as a map[string]any so callers can use the same field-access style throughout.
+func callMerkleVerify(t *testing.T, args verifyTestArgs) map[string]any {
 	t.Helper()
-	ctx := context.Background()
-	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.0.1"}, nil)
-	Register(server)
-	ct, st := mcp.NewInMemoryTransports()
-	if _, err := server.Connect(ctx, st, nil); err != nil {
-		t.Fatalf("server.Connect: %v", err)
+	alg := args.HashAlgorithm
+	if alg == "" {
+		alg = "sha256"
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.0.1"}, nil)
-	cs, err := client.Connect(ctx, ct, nil)
+
+	var leafHash []byte
+	if args.LeafIsRaw {
+		h, err := HashData([]byte(args.Leaf), alg)
+		if err != nil {
+			t.Fatalf("HashData for raw leaf: %v", err)
+		}
+		leafHash = h
+	} else {
+		h, err := hex.DecodeString(args.Leaf)
+		if err != nil {
+			t.Fatalf("decode leaf hex: %v", err)
+		}
+		leafHash = h
+	}
+
+	rootHash, err := hex.DecodeString(args.Root)
 	if err != nil {
-		t.Fatalf("client.Connect: %v", err)
+		t.Fatalf("decode root hex: %v", err)
 	}
-	t.Cleanup(func() { cs.Close() })
-	return cs
+
+	result, err := VerifyMerkle(leafHash, rootHash, args.Proof, alg, args.SortedPairs)
+	if err != nil {
+		t.Fatalf("VerifyMerkle: %v", err)
+	}
+
+	b, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("unmarshal result: %v", err)
+	}
+	return out
 }
 
 // buildTree constructs a 4-leaf Merkle tree and returns the leaf hashes and root.
@@ -192,10 +184,10 @@ func newTestServer(t *testing.T) *mcp.ClientSession {
 //	leafA leafB leafC leafD
 func buildTree(t *testing.T, alg string, sorted bool) (leafA, leafB, leafC, leafD, ab, cd, root []byte) {
 	t.Helper()
-	hash := func(data []byte) []byte {
-		d, err := hashData(data, alg)
+	hashFn := func(data []byte) []byte {
+		d, err := HashData(data, alg)
 		if err != nil {
-			t.Fatalf("hashData: %v", err)
+			t.Fatalf("HashData: %v", err)
 		}
 		return d
 	}
@@ -206,13 +198,13 @@ func buildTree(t *testing.T, alg string, sorted bool) (leafA, leafB, leafC, leaf
 		return append(a, b...)
 	}
 
-	leafA = hash([]byte("a"))
-	leafB = hash([]byte("b"))
-	leafC = hash([]byte("c"))
-	leafD = hash([]byte("d"))
-	ab = hash(sortedPair(leafA, leafB))
-	cd = hash(sortedPair(leafC, leafD))
-	root = hash(sortedPair(ab, cd))
+	leafA = hashFn([]byte("a"))
+	leafB = hashFn([]byte("b"))
+	leafC = hashFn([]byte("c"))
+	leafD = hashFn([]byte("d"))
+	ab = hashFn(sortedPair(leafA, leafB))
+	cd = hashFn(sortedPair(leafC, leafD))
+	root = hashFn(sortedPair(ab, cd))
 	return
 }
 
@@ -234,26 +226,10 @@ func mustCompare(a, b []byte) int {
 	return 0
 }
 
-func callMerkleVerify(t *testing.T, args merkleVerifyArgs) map[string]any {
-	t.Helper()
-	result, _, err := handleMerkleVerify(context.Background(), &mcp.CallToolRequest{}, args)
-	if err != nil {
-		t.Fatalf("handleMerkleVerify returned error: %v", err)
-	}
-	if result.IsError {
-		t.Fatalf("handleMerkleVerify returned error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("failed to unmarshal result: %v", err)
-	}
-	return out
-}
-
 func TestMerkleVerify_StaticVectors_4DeepMixedPositions(t *testing.T) {
 	for alg, v := range static16LeafLeaf5Vectors {
 		t.Run(alg, func(t *testing.T) {
-			out := callMerkleVerify(t, merkleVerifyArgs{
+			out := callMerkleVerify(t, verifyTestArgs{
 				Leaf:          v.leaf,
 				Proof:         v.proof,
 				Root:          v.root,
@@ -272,11 +248,11 @@ func TestMerkleVerify_StaticVectors_4DeepMixedPositions(t *testing.T) {
 func TestMerkleVerify_StaticVectors_4DeepProof(t *testing.T) {
 	for alg, v := range static16LeafVectors {
 		t.Run(alg+"_explicit", func(t *testing.T) {
-			proof := make([]merkleProofNode, len(v.proof))
+			proof := make([]ProofNode, len(v.proof))
 			for i, h := range v.proof {
-				proof[i] = merkleProofNode{Hash: h, Position: "right"}
+				proof[i] = ProofNode{Hash: h, Position: "right"}
 			}
-			out := callMerkleVerify(t, merkleVerifyArgs{
+			out := callMerkleVerify(t, verifyTestArgs{
 				Leaf:          v.leaf,
 				Proof:         proof,
 				Root:          v.root,
@@ -290,11 +266,11 @@ func TestMerkleVerify_StaticVectors_4DeepProof(t *testing.T) {
 			}
 		})
 		t.Run(alg+"_sorted", func(t *testing.T) {
-			proof := make([]merkleProofNode, len(v.proofS))
+			proof := make([]ProofNode, len(v.proofS))
 			for i, h := range v.proofS {
-				proof[i] = merkleProofNode{Hash: h}
+				proof[i] = ProofNode{Hash: h}
 			}
-			out := callMerkleVerify(t, merkleVerifyArgs{
+			out := callMerkleVerify(t, verifyTestArgs{
 				Leaf:          v.leaf,
 				SortedPairs:   true,
 				Proof:         proof,
@@ -314,9 +290,9 @@ func TestMerkleVerify_StaticVectors_4DeepProof(t *testing.T) {
 func TestMerkleVerify_StaticVectors_Explicit(t *testing.T) {
 	for alg, v := range staticVectors {
 		t.Run(alg, func(t *testing.T) {
-			out := callMerkleVerify(t, merkleVerifyArgs{
+			out := callMerkleVerify(t, verifyTestArgs{
 				Leaf: v.leafA,
-				Proof: []merkleProofNode{
+				Proof: []ProofNode{
 					{Hash: v.leafB, Position: "right"},
 					{Hash: v.cd, Position: "right"},
 				},
@@ -336,10 +312,10 @@ func TestMerkleVerify_StaticVectors_Explicit(t *testing.T) {
 func TestMerkleVerify_StaticVectors_SortedPairs(t *testing.T) {
 	for alg, v := range staticVectors {
 		t.Run(alg, func(t *testing.T) {
-			out := callMerkleVerify(t, merkleVerifyArgs{
+			out := callMerkleVerify(t, verifyTestArgs{
 				Leaf:        v.leafA,
 				SortedPairs: true,
-				Proof: []merkleProofNode{
+				Proof: []ProofNode{
 					{Hash: v.leafB},
 					{Hash: v.cdS},
 				},
@@ -361,9 +337,9 @@ func TestMerkleVerify_StaticVectors_SingleProofNode(t *testing.T) {
 	// are exactly this root, so a single-node proof suffices.
 	for alg, v := range staticVectors {
 		t.Run(alg+"_explicit", func(t *testing.T) {
-			out := callMerkleVerify(t, merkleVerifyArgs{
+			out := callMerkleVerify(t, verifyTestArgs{
 				Leaf:          v.leafA,
-				Proof:         []merkleProofNode{{Hash: v.leafB, Position: "right"}},
+				Proof:         []ProofNode{{Hash: v.leafB, Position: "right"}},
 				Root:          v.ab,
 				HashAlgorithm: alg,
 			})
@@ -372,10 +348,10 @@ func TestMerkleVerify_StaticVectors_SingleProofNode(t *testing.T) {
 			}
 		})
 		t.Run(alg+"_sorted", func(t *testing.T) {
-			out := callMerkleVerify(t, merkleVerifyArgs{
+			out := callMerkleVerify(t, verifyTestArgs{
 				Leaf:          v.leafA,
 				SortedPairs:   true,
-				Proof:         []merkleProofNode{{Hash: v.leafB}},
+				Proof:         []ProofNode{{Hash: v.leafB}},
 				Root:          v.abS,
 				HashAlgorithm: alg,
 			})
@@ -391,9 +367,9 @@ func TestMerkleVerify_StaticVectors_SingleProofNode(t *testing.T) {
 func TestMerkleVerify_ValidProof(t *testing.T) {
 	leafA, leafB, _, _, _, cd, root := buildTree(t, "sha256", false)
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf: hex.EncodeToString(leafA),
-		Proof: []merkleProofNode{
+		Proof: []ProofNode{
 			{Hash: hex.EncodeToString(leafB), Position: "right"},
 			{Hash: hex.EncodeToString(cd), Position: "right"},
 		},
@@ -411,9 +387,9 @@ func TestMerkleVerify_InvalidProof(t *testing.T) {
 	wrongRoot := make([]byte, len(root))
 	wrongRoot[0] ^= 0xff
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf: hex.EncodeToString(leafA),
-		Proof: []merkleProofNode{
+		Proof: []ProofNode{
 			{Hash: hex.EncodeToString(leafB), Position: "right"},
 		},
 		Root:          hex.EncodeToString(wrongRoot),
@@ -429,11 +405,11 @@ func TestMerkleVerify_WrongProofPath(t *testing.T) {
 	_, _, leafC, _, _, cd, root := buildTree(t, "sha256", false)
 
 	// proof is intentionally wrong: cd is the parent of leafC+leafD, not a sibling
-	leafD, _ := hashData([]byte("d"), "sha256")
+	leafD, _ := HashData([]byte("d"), "sha256")
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf: hex.EncodeToString(leafC),
-		Proof: []merkleProofNode{
+		Proof: []ProofNode{
 			{Hash: hex.EncodeToString(leafD), Position: "right"},
 			{Hash: hex.EncodeToString(cd), Position: "right"},
 		},
@@ -447,11 +423,11 @@ func TestMerkleVerify_WrongProofPath(t *testing.T) {
 }
 
 func TestMerkleVerify_LeafIsRoot(t *testing.T) {
-	leaf, _ := hashData([]byte("only"), "sha256")
+	leaf, _ := HashData([]byte("only"), "sha256")
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf:          hex.EncodeToString(leaf),
-		Proof:         []merkleProofNode{},
+		Proof:         []ProofNode{},
 		Root:          hex.EncodeToString(leaf),
 		HashAlgorithm: "sha256",
 	})
@@ -462,12 +438,12 @@ func TestMerkleVerify_LeafIsRoot(t *testing.T) {
 }
 
 func TestMerkleVerify_LeafIsRaw(t *testing.T) {
-	leaf, _ := hashData([]byte("hello"), "sha256")
+	leaf, _ := HashData([]byte("hello"), "sha256")
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf:          "hello",
 		LeafIsRaw:     true,
-		Proof:         []merkleProofNode{},
+		Proof:         []ProofNode{},
 		Root:          hex.EncodeToString(leaf),
 		HashAlgorithm: "sha256",
 	})
@@ -482,10 +458,10 @@ func TestMerkleVerify_LeafIsRaw(t *testing.T) {
 func TestMerkleVerify_SortedPairs_ValidProof(t *testing.T) {
 	leafA, leafB, _, _, _, cd, root := buildTree(t, "sha256", true)
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf:        hex.EncodeToString(leafA),
 		SortedPairs: true,
-		Proof: []merkleProofNode{
+		Proof: []ProofNode{
 			{Hash: hex.EncodeToString(leafB)},
 			{Hash: hex.EncodeToString(cd)},
 		},
@@ -501,10 +477,10 @@ func TestMerkleVerify_SortedPairs_ValidProof(t *testing.T) {
 func TestMerkleVerify_SortedPairs_Keccak256(t *testing.T) {
 	leafA, leafB, _, _, _, cd, root := buildTree(t, "keccak256", true)
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf:        hex.EncodeToString(leafA),
 		SortedPairs: true,
-		Proof: []merkleProofNode{
+		Proof: []ProofNode{
 			{Hash: hex.EncodeToString(leafB)},
 			{Hash: hex.EncodeToString(cd)},
 		},
@@ -517,68 +493,33 @@ func TestMerkleVerify_SortedPairs_Keccak256(t *testing.T) {
 	}
 }
 
-// --- error cases ---
-
-func TestMerkleVerify_InvalidLeafHex(t *testing.T) {
-	result, _, _ := handleMerkleVerify(context.Background(), &mcp.CallToolRequest{}, merkleVerifyArgs{
-		Leaf:  "not-hex",
-		Root:  "aabbcc",
-		Proof: []merkleProofNode{},
-	})
-	if !result.IsError {
-		t.Error("expected error result for invalid leaf hex")
-	}
-}
-
-func TestMerkleVerify_InvalidRootHex(t *testing.T) {
-	leaf, _ := hashData([]byte("x"), "sha256")
-	result, _, _ := handleMerkleVerify(context.Background(), &mcp.CallToolRequest{}, merkleVerifyArgs{
-		Leaf:  hex.EncodeToString(leaf),
-		Root:  "not-hex",
-		Proof: []merkleProofNode{},
-	})
-	if !result.IsError {
-		t.Error("expected error result for invalid root hex")
-	}
-}
+// --- error cases (VerifyMerkle-level validation) ---
 
 func TestMerkleVerify_InvalidProofNodeHex(t *testing.T) {
-	leaf, _ := hashData([]byte("x"), "sha256")
-	root, _ := hashData([]byte("x"), "sha256")
-	result, _, _ := handleMerkleVerify(context.Background(), &mcp.CallToolRequest{}, merkleVerifyArgs{
-		Leaf: hex.EncodeToString(leaf),
-		Root: hex.EncodeToString(root),
-		Proof: []merkleProofNode{
-			{Hash: "not-hex", Position: "right"},
-		},
-	})
-	if !result.IsError {
-		t.Error("expected error result for invalid proof node hex")
+	leaf, _ := HashData([]byte("x"), "sha256")
+	root, _ := HashData([]byte("x"), "sha256")
+	_, err := VerifyMerkle(leaf, root, []ProofNode{{Hash: "not-hex", Position: "right"}}, "sha256", false)
+	if err == nil {
+		t.Error("expected error for invalid proof node hex")
 	}
 }
 
 func TestMerkleVerify_InvalidPosition(t *testing.T) {
-	leaf, _ := hashData([]byte("x"), "sha256")
-	root, _ := hashData([]byte("x"), "sha256")
-	sibling, _ := hashData([]byte("y"), "sha256")
-	result, _, _ := handleMerkleVerify(context.Background(), &mcp.CallToolRequest{}, merkleVerifyArgs{
-		Leaf: hex.EncodeToString(leaf),
-		Root: hex.EncodeToString(root),
-		Proof: []merkleProofNode{
-			{Hash: hex.EncodeToString(sibling), Position: "middle"},
-		},
-	})
-	if !result.IsError {
-		t.Error("expected error result for invalid position")
+	leaf, _ := HashData([]byte("x"), "sha256")
+	root, _ := HashData([]byte("x"), "sha256")
+	sibling, _ := HashData([]byte("y"), "sha256")
+	_, err := VerifyMerkle(leaf, root, []ProofNode{{Hash: hex.EncodeToString(sibling), Position: "middle"}}, "sha256", false)
+	if err == nil {
+		t.Error("expected error for invalid position")
 	}
 }
 
 func TestMerkleVerify_StepsReturned(t *testing.T) {
 	leafA, leafB, _, _, _, cd, root := buildTree(t, "sha256", false)
 
-	out := callMerkleVerify(t, merkleVerifyArgs{
+	out := callMerkleVerify(t, verifyTestArgs{
 		Leaf: hex.EncodeToString(leafA),
-		Proof: []merkleProofNode{
+		Proof: []ProofNode{
 			{Hash: hex.EncodeToString(leafB), Position: "right"},
 			{Hash: hex.EncodeToString(cd), Position: "right"},
 		},
@@ -592,176 +533,5 @@ func TestMerkleVerify_StepsReturned(t *testing.T) {
 	}
 	if len(steps) != 2 {
 		t.Errorf("expected 2 steps, got %d", len(steps))
-	}
-}
-
-// --- end-to-end JSON tests (exercises full MCP deserialisation path) ---
-
-func TestMerkleVerify_E2E_ExplicitPositions(t *testing.T) {
-	cs := newTestServer(t)
-	v := staticVectors["sha256"]
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name: "merkle_verify",
-		Arguments: map[string]any{
-			"leaf": v.leafA,
-			"proof": []map[string]any{
-				{"hash": v.leafB, "position": "right"},
-				{"hash": v.cd, "position": "right"},
-			},
-			"root":           v.root,
-			"hash_algorithm": "sha256",
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %v", res.Content)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["valid"] != true {
-		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
-	}
-	if out["computed_root"] != v.root {
-		t.Errorf("computed_root=%v, want %v", out["computed_root"], v.root)
-	}
-}
-
-func TestMerkleVerify_E2E_SortedPairs(t *testing.T) {
-	cs := newTestServer(t)
-	v := staticVectors["sha256"]
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name: "merkle_verify",
-		Arguments: map[string]any{
-			"leaf":         v.leafA,
-			"sorted_pairs": true,
-			"proof": []map[string]any{
-				{"hash": v.leafB},
-				{"hash": v.cdS},
-			},
-			"root":           v.rootS,
-			"hash_algorithm": "sha256",
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["valid"] != true {
-		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
-	}
-}
-
-func TestMerkleVerify_E2E_MixedPositions(t *testing.T) {
-	cs := newTestServer(t)
-	v := static16LeafLeaf5Vectors["sha256"]
-
-	proof := make([]map[string]any, len(v.proof))
-	for i, node := range v.proof {
-		proof[i] = map[string]any{"hash": node.Hash, "position": node.Position}
-	}
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name: "merkle_verify",
-		Arguments: map[string]any{
-			"leaf":           v.leaf,
-			"proof":          proof,
-			"root":           v.root,
-			"hash_algorithm": "sha256",
-		},
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %v", res.Content)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["valid"] != true {
-		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
-	}
-}
-
-func TestMerkleVerify_E2E_RawJSON_MultiLayerProof(t *testing.T) {
-	cs := newTestServer(t)
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "merkle_verify",
-		Arguments: rawJSON4DeepProof,
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["valid"] != true {
-		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
-	}
-	steps, ok := out["steps"].([]any)
-	if !ok || len(steps) != 4 {
-		t.Errorf("expected 4 steps, got %v", out["steps"])
-	}
-}
-
-func TestMerkleVerify_E2E_RawTextInput(t *testing.T) {
-	cs := newTestServer(t)
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "merkle_verify",
-		Arguments: rawJSONRawTextInput,
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["valid"] != true {
-		t.Errorf("expected valid=true, got %v (computed_root=%v)", out["valid"], out["computed_root"])
-	}
-}
-
-func TestMerkleVerify_E2E_RawJSON_InvalidProof(t *testing.T) {
-	cs := newTestServer(t)
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "merkle_verify",
-		Arguments: rawJSONInvalidProof,
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["valid"] != false {
-		t.Errorf("expected valid=false, got %v (computed_root=%v)", out["valid"], out["computed_root"])
 	}
 }

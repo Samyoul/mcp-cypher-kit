@@ -1,29 +1,21 @@
 package keys
 
 import (
-	"context"
 	"time"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
-	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 var allDiscoverySources = []string{"gpg", "ssh-agent", "keychain"}
 
-type keyDiscoverArgs struct {
-	Sources []string `json:"sources,omitempty" jsonschema:"sources to query: gpg, ssh-agent, keychain; defaults to all"`
-}
-
-func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscoverArgs) (*mcp.CallToolResult, any, error) {
-	sources := args.Sources
+// Discover queries the given sources for available cryptographic keys.
+// discovered is nil if no keys are found; callers should treat nil as empty.
+func Discover(sources []string) (discovered []keyadapters.DiscoveredKey, checked []string, skipped map[string]string) {
 	if len(sources) == 0 {
 		sources = allDiscoverySources
 	}
 
-	var discovered []keyadapters.DiscoveredKey
-	checked := []string{}
-	skipped := map[string]string{}
+	skipped = map[string]string{}
 
 	for _, source := range sources {
 		adapter, err := keyadapters.AdapterFor(source)
@@ -48,24 +40,10 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 		discovered = append(discovered, keys...)
 	}
 
-	if discovered == nil {
-		discovered = []keyadapters.DiscoveredKey{}
-	}
-
 	annotateExpired(discovered)
-
-	result := map[string]any{
-		"discovered": discovered,
-		"count":      len(discovered),
-		"checked":    checked,
-	}
-	if len(skipped) > 0 {
-		result["skipped"] = skipped
-	}
-	return toolhelp.TextResult(result)
+	return
 }
 
-// annotateExpired marks keys whose expiry date is in the past.
 func annotateExpired(keys []keyadapters.DiscoveredKey) {
 	now := time.Now().UTC()
 	for i := range keys {
@@ -80,11 +58,4 @@ func annotateExpired(keys []keyadapters.DiscoveredKey) {
 			keys[i].Expired = true
 		}
 	}
-}
-
-func registerKeyDiscover(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_discover",
-		Description: "Discover cryptographic keys available on this system from gpg, ssh-agent, and macOS keychain. Returns keys ready to register with key_register. Specify sources to limit which systems are queried; defaults to all.",
-	}, handleKeyDiscover)
 }

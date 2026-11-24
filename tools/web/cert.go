@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
@@ -14,10 +13,65 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// InspectCerts parses or fetches TLS certificates described by input (a PEM
+// string, hostname:port, or URL) and returns a description map for each cert.
+func InspectCerts(input string) ([]map[string]any, error) {
+	input = strings.TrimSpace(input)
+
+	var certs []*x509.Certificate
+
+	if strings.Contains(input, "-----BEGIN") {
+		parsed, err := parsePEMCerts(input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse PEM: %v", err)
+		}
+		certs = parsed
+	} else {
+		addr := input
+		if strings.Contains(addr, "://") {
+			u, err := url.Parse(addr)
+			if err != nil {
+				return nil, fmt.Errorf("invalid URL: %v", err)
+			}
+			addr = u.Host
+			if addr == "" {
+				return nil, fmt.Errorf("could not extract host from URL")
+			}
+		}
+		if !strings.Contains(addr, ":") {
+			addr = addr + ":443"
+		}
+		fetched, err := fetchTLSCerts(addr)
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch TLS certificate from %s: %v", addr, err)
+		}
+		certs = fetched
+	}
+
+	if len(certs) == 0 {
+		return nil, fmt.Errorf("no certificates found")
+	}
+
+	results := make([]map[string]any, 0, len(certs))
+	for _, cert := range certs {
+		results = append(results, describeCert(cert))
+	}
+	return results, nil
+}
+
+func marshalPublicKey(raw any) (string, error) {
+	der, err := x509.MarshalPKIXPublicKey(raw)
+	if err != nil {
+		return "", fmt.Errorf("unsupported key type %T: %w", raw, err)
+	}
+	var buf bytes.Buffer
+	if err := pem.Encode(&buf, &pem.Block{Type: "PUBLIC KEY", Bytes: der}); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
 
 func hashBytes(b []byte, algorithm string) []byte {
 	switch algorithm {
@@ -30,63 +84,6 @@ func hashBytes(b []byte, algorithm string) []byte {
 	default:
 		return nil
 	}
-}
-
-type certInspectArgs struct {
-	Cert string `json:"cert" jsonschema:"PEM-encoded certificate, hostname:port, or full URL (https://example.com) to fetch the live TLS certificate"`
-}
-
-func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspectArgs) (*mcp.CallToolResult, any, error) {
-	input := strings.TrimSpace(args.Cert)
-
-	var certs []*x509.Certificate
-
-	if strings.Contains(input, "-----BEGIN") {
-		// PEM input -- may contain a chain
-		parsed, err := parsePEMCerts(input)
-		if err != nil {
-			return toolhelp.ErrResult(fmt.Sprintf("failed to parse PEM: %v", err))
-		}
-		certs = parsed
-	} else {
-		addr := input
-		if strings.Contains(addr, "://") {
-			u, err := url.Parse(addr)
-			if err != nil {
-				return toolhelp.ErrResult(fmt.Sprintf("invalid URL: %v", err))
-			}
-			addr = u.Host
-			if addr == "" {
-				return toolhelp.ErrResult("could not extract host from URL")
-			}
-		}
-		// ensure port is present
-		if !strings.Contains(addr, ":") {
-			addr = addr + ":443"
-		}
-		fetched, err := fetchTLSCerts(addr)
-		if err != nil {
-			return toolhelp.ErrResult(fmt.Sprintf("failed to fetch TLS certificate from %s: %v", addr, err))
-		}
-		certs = fetched
-	}
-
-	if len(certs) == 0 {
-		return toolhelp.ErrResult("no certificates found")
-	}
-
-	results := make([]map[string]any, 0, len(certs))
-	for _, cert := range certs {
-		results = append(results, describeCert(cert))
-	}
-
-	if len(results) == 1 {
-		return toolhelp.TextResult(results[0])
-	}
-	return toolhelp.TextResult(map[string]any{
-		"certificates": results,
-		"chain_length": len(results),
-	})
 }
 
 func parsePEMCerts(pemStr string) ([]*x509.Certificate, error) {
@@ -117,7 +114,7 @@ func fetchTLSCerts(addr string) ([]*x509.Certificate, error) {
 	}
 	conn, err := tls.Dial("tcp", addr, &tls.Config{
 		ServerName:         host,
-		InsecureSkipVerify: true, // intentional: we want to inspect even invalid certs
+		InsecureSkipVerify: true, //nolint:gosec // intentional: inspect invalid certs
 	})
 	if err != nil {
 		return nil, err
@@ -145,7 +142,7 @@ func describeCert(cert *x509.Certificate) map[string]any {
 
 	pubKeyInfo, pubKeyPEM := describePublicKey(cert)
 
-	result := map[string]any{
+	return map[string]any{
 		"subject":             cert.Subject.String(),
 		"issuer":              cert.Issuer.String(),
 		"serial":              colonSeparated(fmt.Sprintf("%x", cert.SerialNumber)),
@@ -164,8 +161,6 @@ func describeCert(cert *x509.Certificate) map[string]any {
 		"fingerprint_sha1":    fingerprintSHA1,
 		"fingerprint_sha256":  fingerprintSHA256,
 	}
-
-	return result
 }
 
 func describePublicKey(cert *x509.Certificate) (map[string]any, string) {
@@ -182,7 +177,7 @@ func describePublicKey(cert *x509.Certificate) (map[string]any, string) {
 		info["algorithm"] = cert.PublicKeyAlgorithm.String()
 	}
 
-	pemStr, _ := toolhelp.MarshalPublicKey(cert.PublicKey)
+	pemStr, _ := marshalPublicKey(cert.PublicKey)
 	return info, pemStr
 }
 
@@ -245,11 +240,4 @@ func extKeyUsageStrings(ekus []x509.ExtKeyUsage) []string {
 		}
 	}
 	return out
-}
-
-func registerCert(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "cert_inspect",
-		Description: "Decode and inspect an X.509 certificate. Accepts a PEM-encoded certificate, a hostname:port, or a full URL (e.g. https://example.com/path) to fetch the live TLS certificate. Returns subject, issuer, SANs, key usage, expiry, and public key.",
-	}, handleCertInspect)
 }

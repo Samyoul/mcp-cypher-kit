@@ -1,17 +1,18 @@
 package tools
 
-import (
-	"github.com/Samyoul/mcp-cypher-kit/tools/crypto"
-	"github.com/Samyoul/mcp-cypher-kit/tools/keys"
-	"github.com/Samyoul/mcp-cypher-kit/tools/web"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-)
+import "github.com/modelcontextprotocol/go-sdk/mcp"
 
-// Register registers each tool in the package into the MCP server.
+// Register registers all tools into the MCP server.
 func Register(s *mcp.Server) {
-	crypto.Register(s)
-	web.Register(s)
-	keys.Register(s)
+	registerHash(s)
+	registerHMAC(s)
+	registerMerkle(s)
+	registerJWT(s)
+	registerJWKS(s)
+	registerCert(s)
+	registerKeyRegistry(s)
+	registerKeyOps(s)
+	registerKeyDiscover(s)
 	registerSanitise(s)
 	registerStego(s)
 }

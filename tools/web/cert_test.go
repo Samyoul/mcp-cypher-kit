@@ -1,14 +1,12 @@
 package web
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"net"
@@ -16,15 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-// rawJSONCertPEM is a static self-signed certificate (valid 2020-2124) serialised
-// as a raw JSON object for end-to-end MCP deserialisation testing.
-var rawJSONCertPEM = json.RawMessage(`{
-	"cert": "-----BEGIN CERTIFICATE-----\nMIIBcjCCARegAwIBAgIBKjAKBggqhkjOPQQDAjAdMRswGQYDVQQDExJzdGF0aWMu\nZXhhbXBsZS5jb20wIBcNMjAwMTAxMDAwMDAwWhgPMjEyNDAxMDEwMDAwMDBaMB0x\nGzAZBgNVBAMTEnN0YXRpYy5leGFtcGxlLmNvbTBZMBMGByqGSM49AgEGCCqGSM49\nAwEHA0IABIyuRvKW4Y8iXKirpTdGCNOQwvIpOctwVCgm9Ds+fqYvrccGV0UjVQiu\ndtA/z2gtBuGDH9TWASVvxOBeprzQc1ujRjBEMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHREEFjAUghJzdGF0aWMuZXhhbXBsZS5jb20w\nCgYIKoZIzj0EAwIDSQAwRgIhAJ9OLX9jqTj2mdDctpCxxWYwIPYRylg4xfcwn1Sv\n2cSyAiEA+0Vvc1b3HI1d/CEMDTIClHokYTG07vCNyK5n9cw6D8Y=\n-----END CERTIFICATE-----\n"
-}`)
 
 // makeTestCert generates a self-signed ECDSA certificate for testing.
 func makeTestCert(t *testing.T) (*x509.Certificate, string) {
@@ -306,137 +296,85 @@ func TestDescribeCert_SANs(t *testing.T) {
 	}
 }
 
-// --- handleCertInspect ---
+// --- InspectCerts ---
 
-func TestHandleCertInspect_ValidPEM(t *testing.T) {
+func TestInspectCerts_ValidPEM(t *testing.T) {
 	_, pemStr := makeTestCert(t)
-	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: pemStr})
+	certs, err := InspectCerts(pemStr)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatal("expected no error result")
+	if len(certs) != 1 {
+		t.Fatalf("expected 1 cert, got %d", len(certs))
 	}
-	text := result.Content[0].(*mcp.TextContent).Text
-	if !strings.Contains(text, "subject") {
-		t.Errorf("expected 'subject' in output, got: %s", text)
+	if _, ok := certs[0]["subject"]; !ok {
+		t.Error("expected 'subject' in cert output")
 	}
 }
 
-func TestHandleCertInspect_Chain(t *testing.T) {
+func TestInspectCerts_Chain(t *testing.T) {
 	_, pem1 := makeTestCert(t)
 	_, pem2 := makeTestCert(t)
-	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: pem1 + pem2})
+	certs, err := InspectCerts(pem1 + pem2)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatal("expected no error result")
-	}
-	text := result.Content[0].(*mcp.TextContent).Text
-	if !strings.Contains(text, "chain_length") {
-		t.Errorf("expected 'chain_length' in output for chain, got: %s", text)
+	if len(certs) != 2 {
+		t.Fatalf("expected 2 certs in chain, got %d", len(certs))
 	}
 }
 
-func TestHandleCertInspect_InvalidDER(t *testing.T) {
+func TestInspectCerts_InvalidDER(t *testing.T) {
 	invalidPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("not valid DER")}))
-	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: invalidPEM})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for invalid certificate DER")
+	_, err := InspectCerts(invalidPEM)
+	if err == nil {
+		t.Error("expected error for invalid certificate DER")
 	}
 }
 
-func TestHandleCertInspect_NoCerts(t *testing.T) {
+func TestInspectCerts_NoCerts(t *testing.T) {
 	noCertPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("data")}))
-	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: noCertPEM})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result when no CERTIFICATE blocks found")
+	_, err := InspectCerts(noCertPEM)
+	if err == nil {
+		t.Error("expected error when no CERTIFICATE blocks found")
 	}
 }
 
-func TestHandleCertInspect_URL(t *testing.T) {
+func TestInspectCerts_URL(t *testing.T) {
 	srv := httptest.NewTLSServer(nil)
 	t.Cleanup(srv.Close)
 
-	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: srv.URL})
+	certs, err := InspectCerts(srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	if len(certs) == 0 {
+		t.Fatal("expected at least one cert")
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if _, ok := out["subject"]; !ok {
-		t.Errorf("expected 'subject' in output, got: %v", out)
+	if _, ok := certs[0]["subject"]; !ok {
+		t.Error("expected 'subject' in cert output")
 	}
 }
 
-func TestHandleCertInspect_URLWithPath(t *testing.T) {
+func TestInspectCerts_URLWithPath(t *testing.T) {
 	srv := httptest.NewTLSServer(nil)
 	t.Cleanup(srv.Close)
 
-	// URL with a path component -- host should still be extracted correctly
-	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: srv.URL + "/some/path?q=1"})
+	certs, err := InspectCerts(srv.URL + "/some/path?q=1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
+	if len(certs) == 0 {
+		t.Fatal("expected at least one cert")
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if _, ok := out["subject"]; !ok {
-		t.Errorf("expected 'subject' in output, got: %v", out)
+	if _, ok := certs[0]["subject"]; !ok {
+		t.Error("expected 'subject' in cert output")
 	}
 }
 
-func TestHandleCertInspect_URLEmptyHost(t *testing.T) {
-	// file:///path parses fine but yields an empty Host
-	result, _, err := handleCertInspect(context.Background(), nil, certInspectArgs{Cert: "file:///etc/hosts"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for URL with no host")
-	}
-}
-
-func TestCertInspect_E2E_RawJSON(t *testing.T) {
-	cs := newTestServer(t)
-
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "cert_inspect",
-		Arguments: rawJSONCertPEM,
-	})
-	if err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("tool error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if _, ok := out["subject"]; !ok {
-		t.Errorf("expected 'subject' in output, got keys: %v", out)
-	}
-	if out["expired"] != false {
-		t.Errorf("expected expired=false, got %v", out["expired"])
-	}
-	if out["subject"] != "CN=static.example.com" {
-		t.Errorf("unexpected subject: %v", out["subject"])
+func TestInspectCerts_URLEmptyHost(t *testing.T) {
+	_, err := InspectCerts("file:///etc/hosts")
+	if err == nil {
+		t.Error("expected error for URL with no host")
 	}
 }

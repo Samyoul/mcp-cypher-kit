@@ -2,72 +2,50 @@ package crypto
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
 	"fmt"
-
-	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type merkleProofNode struct {
+// ProofNode is one step in a Merkle inclusion proof.
+type ProofNode struct {
 	Hash     string `json:"hash"`
-	Position string `json:"position,omitempty"` // "left" or "right"; ignored when sorted_pairs is true
+	Position string `json:"position,omitempty"` // "left" or "right"; ignored when sortedPairs is true
 }
 
-type merkleVerifyArgs struct {
-	Leaf          string            `json:"leaf" jsonschema:"hex-encoded leaf hash, or raw data if leaf_is_raw is true"`
-	LeafIsRaw     bool              `json:"leaf_is_raw,omitempty" jsonschema:"if true, leaf is raw data to hash before verification"`
-	Proof         []merkleProofNode `json:"proof" jsonschema:"ordered proof nodes, each with hash (hex) and position (left or right)"`
-	Root          string            `json:"root" jsonschema:"expected Merkle root (hex)"`
-	HashAlgorithm string            `json:"hash_algorithm,omitempty" jsonschema:"sha256 (default) or keccak256"`
-	SortedPairs   bool              `json:"sorted_pairs,omitempty" jsonschema:"if true, sort each pair before hashing (OpenZeppelin/Ethereum compatible); position in proof nodes is ignored"`
-}
-
-type merkleStep struct {
+// VerifyStep records the input/output at one level of a proof.
+type VerifyStep struct {
 	Left   string `json:"left"`
 	Right  string `json:"right"`
 	Result string `json:"result"`
 }
 
-func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVerifyArgs) (*mcp.CallToolResult, any, error) {
-	alg := args.HashAlgorithm
-	if alg == "" {
-		alg = "sha256"
+// VerifyResult is returned by VerifyMerkle.
+type VerifyResult struct {
+	Valid        bool         `json:"valid"`
+	ComputedRoot string       `json:"computed_root"`
+	ExpectedRoot string       `json:"expected_root"`
+	Steps        []VerifyStep `json:"steps"`
+}
+
+// VerifyMerkle verifies a Merkle inclusion proof. leafHash and rootHash must be
+// the raw digest bytes (not hex-encoded). Proof node Hash fields are hex-encoded
+// sibling hashes. algorithm defaults to "sha256" when empty.
+func VerifyMerkle(leafHash []byte, rootHash []byte, proof []ProofNode, algorithm string, sortedPairs bool) (*VerifyResult, error) {
+	if algorithm == "" {
+		algorithm = "sha256"
 	}
 
-	// resolve leaf
-	var current []byte
-	if args.LeafIsRaw {
-		digest, err := hashData([]byte(args.Leaf), alg)
-		if err != nil {
-			return toolhelp.ErrResult(err.Error())
-		}
-		current = digest
-	} else {
-		b, err := hex.DecodeString(args.Leaf)
-		if err != nil {
-			return toolhelp.ErrResult(fmt.Sprintf("invalid leaf hex: %v", err))
-		}
-		current = b
-	}
+	current := leafHash
+	steps := make([]VerifyStep, 0, len(proof))
 
-	// decode expected root
-	expectedRoot, err := hex.DecodeString(args.Root)
-	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid root hex: %v", err))
-	}
-
-	steps := make([]merkleStep, 0, len(args.Proof))
-
-	for _, node := range args.Proof {
+	for _, node := range proof {
 		sibling, err := hex.DecodeString(node.Hash)
 		if err != nil {
-			return toolhelp.ErrResult(fmt.Sprintf("invalid proof node hash %q: %v", node.Hash, err))
+			return nil, fmt.Errorf("invalid proof node hash %q: %v", node.Hash, err)
 		}
 
 		var left, right []byte
-		if args.SortedPairs {
+		if sortedPairs {
 			if bytes.Compare(current, sibling) <= 0 {
 				left, right = current, sibling
 			} else {
@@ -80,17 +58,17 @@ func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVe
 			case "right":
 				left, right = current, sibling
 			default:
-				return toolhelp.ErrResult(fmt.Sprintf("proof node position must be 'left' or 'right', got %q", node.Position))
+				return nil, fmt.Errorf("proof node position must be 'left' or 'right', got %q", node.Position)
 			}
 		}
 
-		combined := append(left, right...)
-		parent, err := hashData(combined, alg)
+		combined := append(left, right...) //nolint:gocritic
+		parent, err := HashData(combined, algorithm)
 		if err != nil {
-			return toolhelp.ErrResult(err.Error())
+			return nil, err
 		}
 
-		steps = append(steps, merkleStep{
+		steps = append(steps, VerifyStep{
 			Left:   hex.EncodeToString(left),
 			Right:  hex.EncodeToString(right),
 			Result: hex.EncodeToString(parent),
@@ -100,20 +78,11 @@ func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVe
 	}
 
 	computedRoot := hex.EncodeToString(current)
-	expectedRootHex := hex.EncodeToString(expectedRoot)
-	valid := computedRoot == expectedRootHex
-
-	return toolhelp.TextResult(map[string]any{
-		"valid":         valid,
-		"computed_root": computedRoot,
-		"expected_root": expectedRootHex,
-		"steps":         steps,
-	})
-}
-
-func registerMerkle(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "merkle_verify",
-		Description: "Verify that a leaf is included in a Merkle tree given the root and proof path. Supports explicit left/right positioning and sorted-pair mode (OpenZeppelin/Ethereum compatible).",
-	}, handleMerkleVerify)
+	expectedRoot := hex.EncodeToString(rootHash)
+	return &VerifyResult{
+		Valid:        computedRoot == expectedRoot,
+		ComputedRoot: computedRoot,
+		ExpectedRoot: expectedRoot,
+		Steps:        steps,
+	}, nil
 }

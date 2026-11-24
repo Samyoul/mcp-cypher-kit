@@ -8,42 +8,45 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// jwt_decode ----------------------------------------------------------------
-
-type jwtDecodeArgs struct {
-	Token string `json:"token" jsonschema:"the raw JWT string to decode"`
+// DecodedJWT is the result of DecodeToken.
+type DecodedJWT struct {
+	Header    map[string]any    `json:"header"`
+	Payload   map[string]any    `json:"payload"`
+	Raw       map[string]string `json:"raw"`
+	Signature string            `json:"signature"`
+	Warning   string            `json:"warning,omitempty"`
 }
 
-func handleJWTDecode(_ context.Context, _ *mcp.CallToolRequest, args jwtDecodeArgs) (*mcp.CallToolResult, any, error) {
-	parts := strings.Split(strings.TrimSpace(args.Token), ".")
+// DecodeToken decodes a JWT and enriches the payload with human-readable
+// timestamps. The signature is NOT verified.
+func DecodeToken(tokenStr string) (*DecodedJWT, error) {
+	parts := strings.Split(strings.TrimSpace(tokenStr), ".")
 	if len(parts) != 3 {
-		return toolhelp.ErrResult("invalid JWT: expected 3 dot-separated parts")
+		return nil, fmt.Errorf("invalid JWT: expected 3 dot-separated parts")
 	}
 
 	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT header encoding: %v", err))
+		return nil, fmt.Errorf("invalid JWT header encoding: %v", err)
 	}
 	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT payload encoding: %v", err))
+		return nil, fmt.Errorf("invalid JWT payload encoding: %v", err)
 	}
 
 	var header map[string]any
 	var payload map[string]any
 
 	if err := json.Unmarshal(headerBytes, &header); err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT header JSON: %v", err))
+		return nil, fmt.Errorf("invalid JWT header JSON: %v", err)
 	}
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT payload JSON: %v", err))
+		return nil, fmt.Errorf("invalid JWT payload JSON: %v", err)
 	}
 
 	now := time.Now()
@@ -66,101 +69,86 @@ func handleJWTDecode(_ context.Context, _ *mcp.CallToolRequest, args jwtDecodeAr
 		}
 	}
 
-	result := map[string]any{
-		"header":  header,
-		"payload": payload,
-		"raw": map[string]string{
+	result := &DecodedJWT{
+		Header:  header,
+		Payload: payload,
+		Raw: map[string]string{
 			"header":  parts[0],
 			"payload": parts[1],
 		},
-		"signature": parts[2],
+		Signature: parts[2],
 	}
 
 	if alg, ok := header["alg"].(string); ok && strings.EqualFold(alg, "none") {
-		result["warning"] = "alg is 'none' -- this token has no cryptographic signature"
+		result.Warning = "alg is 'none' -- this token has no cryptographic signature"
 	}
 
-	return toolhelp.TextResult(result)
+	return result, nil
 }
 
-// jwt_verify ----------------------------------------------------------------
-
-type jwtVerifyArgs struct {
-	Token        string `json:"token" jsonschema:"the raw JWT string to verify"`
-	JWKSUrl      string `json:"jwks_url,omitempty" jsonschema:"URL of a JWKS endpoint; key selected by kid header claim"`
-	PublicKeyPEM string `json:"public_key_pem,omitempty" jsonschema:"PEM-encoded public key for direct verification"`
-	Issuer       string `json:"issuer,omitempty" jsonschema:"expected iss claim value; validated if provided"`
+// JWTVerifyResult is the result of VerifyToken.
+type JWTVerifyResult struct {
+	Valid   bool           `json:"valid"`
+	Claims  map[string]any `json:"claims,omitempty"`
+	Error   string         `json:"error,omitempty"`
 }
 
-func handleJWTVerify(ctx context.Context, _ *mcp.CallToolRequest, args jwtVerifyArgs) (*mcp.CallToolResult, any, error) {
-	if args.JWKSUrl == "" && args.PublicKeyPEM == "" {
-		return toolhelp.ErrResult("one of jwks_url or public_key_pem is required")
-	}
-	if args.JWKSUrl != "" && args.PublicKeyPEM != "" {
-		return toolhelp.ErrResult("provide jwks_url or public_key_pem, not both")
-	}
-
+// VerifyToken verifies a JWT signature and returns claims. Returns a Go error
+// for hard failures (bad PEM, unreachable JWKS). Returns JWTVerifyResult.Valid=false
+// for signature/expiry validation failures.
+func VerifyToken(ctx context.Context, token, jwksURL, publicKeyPEM, issuer string) (*JWTVerifyResult, error) {
 	parseOpts := []jwt.ParseOption{
 		jwt.WithValidate(true),
 	}
-	if args.Issuer != "" {
-		parseOpts = append(parseOpts, jwt.WithIssuer(args.Issuer))
+	if issuer != "" {
+		parseOpts = append(parseOpts, jwt.WithIssuer(issuer))
 	}
 
-	var token jwt.Token
+	var tok jwt.Token
 	var parseErr error
 
-	if args.JWKSUrl != "" {
-		keySet, err := jwk.Fetch(ctx, args.JWKSUrl)
+	if jwksURL != "" {
+		keySet, err := jwk.Fetch(ctx, jwksURL)
 		if err != nil {
-			return toolhelp.ErrResult(fmt.Sprintf("failed to fetch JWKS from %s: %v", args.JWKSUrl, err))
+			return nil, fmt.Errorf("failed to fetch JWKS from %s: %v", jwksURL, err)
 		}
 		parseOpts = append(parseOpts, jwt.WithKeySet(keySet))
-		token, parseErr = jwt.Parse([]byte(args.Token), parseOpts...)
+		tok, parseErr = jwt.Parse([]byte(token), parseOpts...)
 	} else {
-		key, err := jwk.ParseKey([]byte(args.PublicKeyPEM), jwk.WithPEM(true))
+		key, err := jwk.ParseKey([]byte(publicKeyPEM), jwk.WithPEM(true))
 		if err != nil {
-			return toolhelp.ErrResult(fmt.Sprintf("failed to parse public key PEM: %v", err))
+			return nil, fmt.Errorf("failed to parse public key PEM: %v", err)
 		}
-		// determine algorithm from JWT header
-		alg, err := algFromHeader(args.Token)
+		alg, err := algFromHeader(token)
 		if err != nil {
-			return toolhelp.ErrResult(fmt.Sprintf("could not determine algorithm from JWT header: %v", err))
+			return nil, fmt.Errorf("could not determine algorithm from JWT header: %v", err)
 		}
 		parseOpts = append(parseOpts, jwt.WithKey(alg, key))
-		token, parseErr = jwt.Parse([]byte(args.Token), parseOpts...)
+		tok, parseErr = jwt.Parse([]byte(token), parseOpts...)
 	}
 
 	if parseErr != nil {
-		return toolhelp.TextResult(map[string]any{
-			"valid": false,
-			"error": parseErr.Error(),
-		})
+		return &JWTVerifyResult{Valid: false, Error: parseErr.Error()}, nil
 	}
 
 	claims := map[string]any{}
-	for _, key := range token.Keys() {
+	for _, key := range tok.Keys() {
 		var val any
-		if err := token.Get(key, &val); err == nil {
+		if err := tok.Get(key, &val); err == nil {
 			claims[key] = val
 		}
 	}
-	// add human-readable timestamps for standard time claims
-	if exp, ok := token.Expiration(); ok {
+	if exp, ok := tok.Expiration(); ok {
 		claims["exp_human"] = exp.UTC().Format(time.RFC3339)
 	}
-	if iat, ok := token.IssuedAt(); ok {
+	if iat, ok := tok.IssuedAt(); ok {
 		claims["iat_human"] = iat.UTC().Format(time.RFC3339)
 	}
-	if nbf, ok := token.NotBefore(); ok {
+	if nbf, ok := tok.NotBefore(); ok {
 		claims["nbf_human"] = nbf.UTC().Format(time.RFC3339)
 	}
 
-	return toolhelp.TextResult(map[string]any{
-		"valid":  true,
-		"claims": claims,
-		"error":  nil,
-	})
+	return &JWTVerifyResult{Valid: true, Claims: claims}, nil
 }
 
 func algFromHeader(tokenStr string) (jwa.SignatureAlgorithm, error) {
@@ -183,18 +171,4 @@ func algFromHeader(tokenStr string) (jwa.SignatureAlgorithm, error) {
 		return jwa.EmptySignatureAlgorithm(), fmt.Errorf("unsupported algorithm %q", header.Alg)
 	}
 	return alg, nil
-}
-
-// register ------------------------------------------------------------------
-
-func registerJWT(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "jwt_decode",
-		Description: "Decode a JWT and inspect its header and payload without verifying the signature. Derives human-readable timestamps and expiry status from standard claims.",
-	}, handleJWTDecode)
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "jwt_verify",
-		Description: "Verify a JWT signature against a JWKS endpoint or a PEM public key. Validates signature, expiry (exp), not-before (nbf), and issuer (iss) if provided.",
-	}, handleJWTVerify)
 }

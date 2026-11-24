@@ -1,161 +1,75 @@
 package keys
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
-	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type keySignArgs struct {
-	KeyName  string `json:"key_name"           jsonschema:"name of the registered key to sign with"`
-	Data     string `json:"data"               jsonschema:"data to sign"`
-	Encoding string `json:"encoding,omitempty" jsonschema:"encoding of data input and signature output: hex, base64, or empty for raw string"`
-}
-
-type keyVerifyArgs struct {
-	KeyName   string `json:"key_name"           jsonschema:"name of the registered key to verify with"`
-	Data      string `json:"data"               jsonschema:"original data that was signed"`
-	Signature string `json:"signature"          jsonschema:"signature to verify"`
-	Encoding  string `json:"encoding,omitempty" jsonschema:"encoding of data and signature: hex, base64, or empty for raw string"`
-}
-
-type keyEncryptArgs struct {
-	KeyName  string `json:"key_name"           jsonschema:"name of the registered key to encrypt with"`
-	Data     string `json:"data"               jsonschema:"plaintext to encrypt (raw string)"`
-	Encoding string `json:"encoding,omitempty" jsonschema:"encoding for the ciphertext output: hex, base64, or empty for raw string"`
-}
-
-type keyDecryptArgs struct {
-	KeyName    string `json:"key_name"           jsonschema:"name of the registered key to decrypt with"`
-	Ciphertext string `json:"ciphertext"         jsonschema:"ciphertext to decrypt"`
-	Encoding   string `json:"encoding,omitempty" jsonschema:"encoding of ciphertext input: hex, base64, or empty for raw string"`
-}
-
-func resolveAdapter(name string) (keyadapters.Adapter, keyEntry, error) {
+func resolveAdapter(name string) (keyadapters.Adapter, Entry, error) {
 	reg, err := loadRegistry()
 	if err != nil {
-		return nil, keyEntry{}, err
+		return nil, Entry{}, err
 	}
 	entry, ok := reg.Keys[name]
 	if !ok {
-		return nil, keyEntry{}, fmt.Errorf("no key registered with name %q", name)
+		return nil, Entry{}, fmt.Errorf("no key registered with name %q", name)
 	}
 	backend, err := keyadapters.AdapterFor(entry.Type)
 	if err != nil {
-		return nil, keyEntry{}, err
+		return nil, Entry{}, err
 	}
 	return backend, entry, nil
 }
 
-func handleKeySign(_ context.Context, _ *mcp.CallToolRequest, args keySignArgs) (*mcp.CallToolResult, any, error) {
-	backend, entry, err := resolveAdapter(args.KeyName)
+// Sign signs data with the named registered key. Returns the signature bytes and key type.
+func Sign(keyName string, data []byte) ([]byte, string, error) {
+	backend, entry, err := resolveAdapter(keyName)
 	if err != nil {
-		return toolhelp.ErrResult(err.Error())
-	}
-	data, err := toolhelp.DecodeData(args.Data, args.Encoding)
-	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid data encoding: %v", err))
+		return nil, "", err
 	}
 	sig, err := backend.Sign(entry.Ref, data)
 	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("sign failed: %v", err))
+		return nil, "", fmt.Errorf("sign failed: %v", err)
 	}
-	encoded, err := toolhelp.EncodeData(sig, args.Encoding)
-	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("could not encode signature: %v", err))
-	}
-	return toolhelp.TextResult(map[string]any{
-		"key_name":  args.KeyName,
-		"key_type":  entry.Type,
-		"signature": encoded,
-	})
+	return sig, entry.Type, nil
 }
 
-func handleKeyVerify(_ context.Context, _ *mcp.CallToolRequest, args keyVerifyArgs) (*mcp.CallToolResult, any, error) {
-	backend, entry, err := resolveAdapter(args.KeyName)
+// Verify checks a signature against the named registered key.
+func Verify(keyName string, data, sig []byte) (bool, string, error) {
+	backend, entry, err := resolveAdapter(keyName)
 	if err != nil {
-		return toolhelp.ErrResult(err.Error())
-	}
-	data, err := toolhelp.DecodeData(args.Data, args.Encoding)
-	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid data encoding: %v", err))
-	}
-	sig, err := toolhelp.DecodeData(args.Signature, args.Encoding)
-	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid signature encoding: %v", err))
+		return false, "", err
 	}
 	ok, err := backend.Verify(entry.Ref, data, sig)
 	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("verify failed: %v", err))
+		return false, "", fmt.Errorf("verify failed: %v", err)
 	}
-	return toolhelp.TextResult(map[string]any{
-		"key_name": args.KeyName,
-		"key_type": entry.Type,
-		"verified": ok,
-	})
+	return ok, entry.Type, nil
 }
 
-func handleKeyEncrypt(_ context.Context, _ *mcp.CallToolRequest, args keyEncryptArgs) (*mcp.CallToolResult, any, error) {
-	backend, entry, err := resolveAdapter(args.KeyName)
+// Encrypt encrypts plaintext with the named registered key. Returns ciphertext and key type.
+func Encrypt(keyName string, plaintext []byte) ([]byte, string, error) {
+	backend, entry, err := resolveAdapter(keyName)
 	if err != nil {
-		return toolhelp.ErrResult(err.Error())
+		return nil, "", err
 	}
-	ciphertext, err := backend.Encrypt(entry.Ref, []byte(args.Data))
+	ciphertext, err := backend.Encrypt(entry.Ref, plaintext)
 	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("encrypt failed: %v", err))
+		return nil, "", fmt.Errorf("encrypt failed: %v", err)
 	}
-	encoded, err := toolhelp.EncodeData(ciphertext, args.Encoding)
-	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("could not encode ciphertext: %v", err))
-	}
-	return toolhelp.TextResult(map[string]any{
-		"key_name":   args.KeyName,
-		"key_type":   entry.Type,
-		"ciphertext": encoded,
-	})
+	return ciphertext, entry.Type, nil
 }
 
-func handleKeyDecrypt(_ context.Context, _ *mcp.CallToolRequest, args keyDecryptArgs) (*mcp.CallToolResult, any, error) {
-	backend, entry, err := resolveAdapter(args.KeyName)
+// Decrypt decrypts ciphertext with the named registered key. Returns plaintext and key type.
+func Decrypt(keyName string, ciphertext []byte) ([]byte, string, error) {
+	backend, entry, err := resolveAdapter(keyName)
 	if err != nil {
-		return toolhelp.ErrResult(err.Error())
-	}
-	ciphertext, err := toolhelp.DecodeData(args.Ciphertext, args.Encoding)
-	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("invalid ciphertext encoding: %v", err))
+		return nil, "", err
 	}
 	plaintext, err := backend.Decrypt(entry.Ref, ciphertext)
 	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("decrypt failed: %v", err))
+		return nil, "", fmt.Errorf("decrypt failed: %v", err)
 	}
-	return toolhelp.TextResult(map[string]any{
-		"key_name":  args.KeyName,
-		"key_type":  entry.Type,
-		"plaintext": string(plaintext),
-	})
-}
-
-func registerKeyOps(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_sign",
-		Description: "Sign data using a registered key. Delegates to the native handler (gpg, ssh-agent, env). Signature format depends on key type: ASN.1 DER for env ECDSA/RSA, raw bytes for env Ed25519, ASCII-armored PGP for gpg, SSH wire format for ssh-agent.",
-	}, handleKeySign)
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_verify",
-		Description: "Verify a signature using a registered key. Delegates to the native handler. Signature must be in the format produced by key_sign for the same key type.",
-	}, handleKeyVerify)
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_encrypt",
-		Description: "Encrypt data using a registered key. Supported by gpg (recipient encryption) and env with RSA keys. Not supported by ssh-agent. Plaintext is always a raw string; use encoding to specify ciphertext output format.",
-	}, handleKeyEncrypt)
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_decrypt",
-		Description: "Decrypt data using a registered key. Supported by gpg and env with RSA keys. Not supported by ssh-agent. Use encoding to specify ciphertext input format; plaintext is always returned as a raw string.",
-	}, handleKeyDecrypt)
+	return plaintext, entry.Type, nil
 }

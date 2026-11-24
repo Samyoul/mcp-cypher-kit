@@ -1,13 +1,9 @@
 package keys
 
 import (
-	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // withTempRegistry redirects the config path to a temp directory for the
@@ -18,57 +14,33 @@ func withTempRegistry(t *testing.T) {
 	t.Setenv("HOME", dir)
 }
 
-// mustRegister is a test setup helper that registers a key and fails the test
-// if the operation returns an error or an error result.
-func mustRegister(t *testing.T, args keyRegisterArgs) {
+// mustRegister is a test setup helper that registers a key and fails the test on error.
+func mustRegister(t *testing.T, name, keyType, ref, description string) {
 	t.Helper()
-	result, _, err := handleKeyRegister(context.Background(), nil, args)
-	if err != nil {
+	if _, err := RegisterKey(name, keyType, ref, description); err != nil {
 		t.Fatalf("setup mustRegister: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("setup mustRegister error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
 }
 
-// mustRemove is a test setup helper that removes a key and fails the test if
-// the operation returns an error or an error result.
+// mustRemove is a test setup helper that removes a key and fails the test on error.
 func mustRemove(t *testing.T, name string) {
 	t.Helper()
-	result, _, err := handleKeyRemove(context.Background(), nil, keyRemoveArgs{Name: name})
-	if err != nil {
+	if err := RemoveKey(name); err != nil {
 		t.Fatalf("setup mustRemove: %v", err)
-	}
-	if result.IsError {
-		t.Fatalf("setup mustRemove error result: %s", result.Content[0].(*mcp.TextContent).Text)
 	}
 }
 
-// --- handleKeyRegister ---
+// --- RegisterKey ---
 
 func TestKeyRegister_Valid(t *testing.T) {
 	withTempRegistry(t)
 
-	result, _, err := handleKeyRegister(context.Background(), nil, keyRegisterArgs{
-		Name: "my-key",
-		Type: "gpg",
-		Ref:  "DEADBEEF",
-	})
+	action, err := RegisterKey("my-key", "gpg", "DEADBEEF", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["action"] != "registered" {
-		t.Errorf("expected action=registered, got %v", out["action"])
-	}
-	if out["name"] != "my-key" {
-		t.Errorf("expected name=my-key, got %v", out["name"])
+	if action != "registered" {
+		t.Errorf("expected action=registered, got %v", action)
 	}
 }
 
@@ -76,16 +48,9 @@ func TestKeyRegister_AllTypes(t *testing.T) {
 	withTempRegistry(t)
 
 	for _, typ := range []string{"gpg", "ssh-agent", "keychain", "env"} {
-		result, _, err := handleKeyRegister(context.Background(), nil, keyRegisterArgs{
-			Name: "key-" + typ,
-			Type: typ,
-			Ref:  "some-ref",
-		})
+		_, err := RegisterKey("key-"+typ, typ, "some-ref", "")
 		if err != nil {
 			t.Fatalf("%s: unexpected error: %v", typ, err)
-		}
-		if result.IsError {
-			t.Errorf("%s: unexpected error result: %s", typ, result.Content[0].(*mcp.TextContent).Text)
 		}
 	}
 }
@@ -93,25 +58,22 @@ func TestKeyRegister_AllTypes(t *testing.T) {
 func TestKeyRegister_UpdateExisting(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{Name: "my-key", Type: "gpg", Ref: "OLD"})
+	mustRegister(t, "my-key", "gpg", "OLD", "")
 
-	result, _, err := handleKeyRegister(context.Background(), nil, keyRegisterArgs{
-		Name: "my-key",
-		Type: "gpg",
-		Ref:  "NEW",
-	})
+	action, err := RegisterKey("my-key", "gpg", "NEW", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+	if action != "updated" {
+		t.Errorf("expected action=updated, got %v", action)
 	}
-	if out["action"] != "updated" {
-		t.Errorf("expected action=updated, got %v", out["action"])
+
+	reg, err := loadRegistry()
+	if err != nil {
+		t.Fatalf("loadRegistry: %v", err)
 	}
-	if out["ref"] != "NEW" {
-		t.Errorf("expected ref=NEW, got %v", out["ref"])
+	if reg.Keys["my-key"].Ref != "NEW" {
+		t.Errorf("expected ref=NEW, got %q", reg.Keys["my-key"].Ref)
 	}
 }
 
@@ -120,16 +82,9 @@ func TestKeyRegister_InvalidName(t *testing.T) {
 
 	tests := []string{"", "has spaces", "has/slash", "toolongname-toolongname-toolongname-toolongname-toolongname-toolong"}
 	for _, name := range tests {
-		result, _, err := handleKeyRegister(context.Background(), nil, keyRegisterArgs{
-			Name: name,
-			Type: "env",
-			Ref:  "MY_KEY",
-		})
-		if err != nil {
-			t.Fatalf("%q: unexpected error: %v", name, err)
-		}
-		if !result.IsError {
-			t.Errorf("%q: expected error result for invalid name", name)
+		_, err := RegisterKey(name, "env", "MY_KEY", "")
+		if err == nil {
+			t.Errorf("%q: expected error for invalid name", name)
 		}
 	}
 }
@@ -137,44 +92,25 @@ func TestKeyRegister_InvalidName(t *testing.T) {
 func TestKeyRegister_InvalidType(t *testing.T) {
 	withTempRegistry(t)
 
-	result, _, err := handleKeyRegister(context.Background(), nil, keyRegisterArgs{
-		Name: "my-key",
-		Type: "magic",
-		Ref:  "ref",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for unknown type")
+	_, err := RegisterKey("my-key", "magic", "ref", "")
+	if err == nil {
+		t.Error("expected error for unknown type")
 	}
 }
 
 func TestKeyRegister_EmptyRef(t *testing.T) {
 	withTempRegistry(t)
 
-	result, _, err := handleKeyRegister(context.Background(), nil, keyRegisterArgs{
-		Name: "my-key",
-		Type: "env",
-		Ref:  "",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for empty ref")
+	_, err := RegisterKey("my-key", "env", "", "")
+	if err == nil {
+		t.Error("expected error for empty ref")
 	}
 }
 
 func TestKeyRegister_WithDescription(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{
-		Name:        "my-key",
-		Type:        "env",
-		Ref:         "MY_KEY",
-		Description: "my signing key",
-	})
+	mustRegister(t, "my-key", "env", "MY_KEY", "my signing key")
 
 	reg, err := loadRegistry()
 	if err != nil {
@@ -188,7 +124,7 @@ func TestKeyRegister_WithDescription(t *testing.T) {
 func TestKeyRegister_PersistedToDisk(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{Name: "saved-key", Type: "env", Ref: "MY_VAR"})
+	mustRegister(t, "saved-key", "env", "MY_VAR", "")
 
 	reg, err := loadRegistry()
 	if err != nil {
@@ -199,135 +135,94 @@ func TestKeyRegister_PersistedToDisk(t *testing.T) {
 	}
 }
 
-// --- handleKeyList ---
+// --- ListKeys ---
 
 func TestKeyList_Empty(t *testing.T) {
 	withTempRegistry(t)
 
-	result, _, err := handleKeyList(context.Background(), nil, struct{}{})
+	keys, err := ListKeys()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["count"] != float64(0) {
-		t.Errorf("expected count=0, got %v", out["count"])
+	if len(keys) != 0 {
+		t.Errorf("expected empty registry, got %d keys", len(keys))
 	}
 }
 
 func TestKeyList_AfterRegister(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{Name: "key-a", Type: "gpg", Ref: "AAAA"})
-	mustRegister(t, keyRegisterArgs{Name: "key-b", Type: "env", Ref: "MY_VAR"})
+	mustRegister(t, "key-a", "gpg", "AAAA", "")
+	mustRegister(t, "key-b", "env", "MY_VAR", "")
 
-	result, _, err := handleKeyList(context.Background(), nil, struct{}{})
+	keys, err := ListKeys()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["count"] != float64(2) {
-		t.Errorf("expected count=2, got %v", out["count"])
-	}
-	keys := out["keys"].([]any)
 	if len(keys) != 2 {
-		t.Errorf("expected 2 keys in array, got %d", len(keys))
+		t.Errorf("expected 2 keys, got %d", len(keys))
 	}
 }
 
 func TestKeyList_EntryFields(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{
-		Name:        "my-key",
-		Type:        "gpg",
-		Ref:         "DEADBEEF",
-		Description: "test key",
-	})
+	mustRegister(t, "my-key", "gpg", "DEADBEEF", "test key")
 
-	result, _, err := handleKeyList(context.Background(), nil, struct{}{})
+	keys, err := ListKeys()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+	entry, ok := keys["my-key"]
+	if !ok {
+		t.Fatal("expected my-key in registry")
 	}
-	keys := out["keys"].([]any)
-	key := keys[0].(map[string]any)
-
-	for _, field := range []string{"name", "type", "ref", "added_at", "description"} {
-		if key[field] == nil {
-			t.Errorf("expected field %q in key entry", field)
-		}
+	if entry.Type != "gpg" {
+		t.Errorf("expected type=gpg, got %q", entry.Type)
 	}
-	if key["name"] != "my-key" {
-		t.Errorf("expected name=my-key, got %v", key["name"])
+	if entry.Ref != "DEADBEEF" {
+		t.Errorf("expected ref=DEADBEEF, got %q", entry.Ref)
 	}
-	if key["type"] != "gpg" {
-		t.Errorf("expected type=gpg, got %v", key["type"])
+	if entry.Description != "test key" {
+		t.Errorf("expected description='test key', got %q", entry.Description)
+	}
+	if entry.AddedAt == "" {
+		t.Error("expected non-empty added_at")
 	}
 }
 
-// --- handleKeyRemove ---
+// --- RemoveKey ---
 
 func TestKeyRemove_Valid(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{Name: "my-key", Type: "env", Ref: "MY_VAR"})
+	mustRegister(t, "my-key", "env", "MY_VAR", "")
 
-	result, _, err := handleKeyRemove(context.Background(), nil, keyRemoveArgs{Name: "my-key"})
-	if err != nil {
+	if err := RemoveKey("my-key"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
-	}
-	if result.IsError {
-		t.Fatalf("unexpected error result: %s", result.Content[0].(*mcp.TextContent).Text)
-	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["action"] != "removed" {
-		t.Errorf("expected action=removed, got %v", out["action"])
 	}
 }
 
 func TestKeyRemove_NotFound(t *testing.T) {
 	withTempRegistry(t)
 
-	result, _, err := handleKeyRemove(context.Background(), nil, keyRemoveArgs{Name: "nonexistent"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for missing key")
+	if err := RemoveKey("nonexistent"); err == nil {
+		t.Error("expected error for missing key")
 	}
 }
 
 func TestKeyRemove_EmptyName(t *testing.T) {
 	withTempRegistry(t)
 
-	result, _, err := handleKeyRemove(context.Background(), nil, keyRemoveArgs{Name: ""})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError {
-		t.Error("expected error result for empty name")
+	if err := RemoveKey(""); err == nil {
+		t.Error("expected error for empty name")
 	}
 }
 
 func TestKeyRemove_RemovedFromDisk(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{Name: "my-key", Type: "env", Ref: "MY_VAR"})
+	mustRegister(t, "my-key", "env", "MY_VAR", "")
 	mustRemove(t, "my-key")
 
 	reg, err := loadRegistry()
@@ -342,8 +237,8 @@ func TestKeyRemove_RemovedFromDisk(t *testing.T) {
 func TestKeyRemove_OtherKeysUnaffected(t *testing.T) {
 	withTempRegistry(t)
 
-	mustRegister(t, keyRegisterArgs{Name: "key-a", Type: "env", Ref: "VAR_A"})
-	mustRegister(t, keyRegisterArgs{Name: "key-b", Type: "env", Ref: "VAR_B"})
+	mustRegister(t, "key-a", "env", "VAR_A", "")
+	mustRegister(t, "key-b", "env", "VAR_B", "")
 	mustRemove(t, "key-a")
 
 	reg, err := loadRegistry()
@@ -375,67 +270,5 @@ func TestLoadRegistry_CorruptFile(t *testing.T) {
 	_, loadErr := loadRegistry()
 	if loadErr == nil {
 		t.Error("expected error for corrupt registry file")
-	}
-}
-
-// --- end-to-end ---
-
-func TestKeyRegistry_E2E(t *testing.T) {
-	withTempRegistry(t)
-	cs := newTestServer(t)
-
-	// register
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "key_register",
-		Arguments: map[string]any{"name": "e2e-key", "type": "env", "ref": "MY_SECRET"},
-	})
-	if err != nil {
-		t.Fatalf("key_register CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("key_register error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-
-	// list
-	res, err = cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "key_list",
-		Arguments: map[string]any{},
-	})
-	if err != nil {
-		t.Fatalf("key_list CallTool: %v", err)
-	}
-	var listOut map[string]any
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &listOut); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if listOut["count"] != float64(1) {
-		t.Errorf("expected count=1, got %v", listOut["count"])
-	}
-
-	// remove
-	res, err = cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "key_remove",
-		Arguments: map[string]any{"name": "e2e-key"},
-	})
-	if err != nil {
-		t.Fatalf("key_remove CallTool: %v", err)
-	}
-	if res.IsError {
-		t.Fatalf("key_remove error: %s", res.Content[0].(*mcp.TextContent).Text)
-	}
-
-	// list again -- should be empty
-	res, err = cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name:      "key_list",
-		Arguments: map[string]any{},
-	})
-	if err != nil {
-		t.Fatalf("key_list (second) CallTool: %v", err)
-	}
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &listOut); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if listOut["count"] != float64(0) {
-		t.Errorf("expected count=0 after removal, got %v", listOut["count"])
 	}
 }

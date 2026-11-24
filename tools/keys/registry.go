@@ -1,15 +1,12 @@
 package keys
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"time"
 
-	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gopkg.in/yaml.v3"
 )
 
@@ -22,7 +19,8 @@ var validKeyTypes = map[string]bool{
 	"env":       true,
 }
 
-type keyEntry struct {
+// Entry holds the stored fields for a registered key.
+type Entry struct {
 	Type        string `yaml:"type"`
 	Ref         string `yaml:"ref"`
 	Description string `yaml:"description,omitempty"`
@@ -30,18 +28,7 @@ type keyEntry struct {
 }
 
 type keyRegistry struct {
-	Keys map[string]keyEntry `yaml:"keys"`
-}
-
-type keyRegisterArgs struct {
-	Name        string `json:"name"                  jsonschema:"friendly name for the key (alphanumeric, hyphens, underscores; max 64 chars)"`
-	Type        string `json:"type"                  jsonschema:"key reference type: gpg, ssh-agent, keychain, or env"`
-	Ref         string `json:"ref"                   jsonschema:"key reference: GPG fingerprint, ssh-agent label, keychain label, or env var name"`
-	Description string `json:"description,omitempty" jsonschema:"optional human-readable description"`
-}
-
-type keyRemoveArgs struct {
-	Name string `json:"name" jsonschema:"name of the key to remove"`
+	Keys map[string]Entry `yaml:"keys"`
 }
 
 func configPath() (string, error) {
@@ -59,7 +46,7 @@ func loadRegistry() (keyRegistry, error) {
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return keyRegistry{Keys: map[string]keyEntry{}}, nil
+		return keyRegistry{Keys: map[string]Entry{}}, nil
 	}
 	if err != nil {
 		return keyRegistry{}, fmt.Errorf("could not read key registry: %w", err)
@@ -69,7 +56,7 @@ func loadRegistry() (keyRegistry, error) {
 		return keyRegistry{}, fmt.Errorf("key registry is corrupt: %w", err)
 	}
 	if reg.Keys == nil {
-		reg.Keys = map[string]keyEntry{}
+		reg.Keys = map[string]Entry{}
 	}
 	return reg, nil
 }
@@ -89,111 +76,69 @@ func saveRegistry(reg keyRegistry) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
-func handleKeyRegister(_ context.Context, _ *mcp.CallToolRequest, args keyRegisterArgs) (*mcp.CallToolResult, any, error) {
-	if !validKeyName.MatchString(args.Name) {
-		return toolhelp.ErrResult("name must be 1-64 characters using only letters, numbers, hyphens, and underscores")
+// RegisterKey adds or updates a key in the registry. Returns "registered" or "updated".
+func RegisterKey(name, keyType, ref, description string) (string, error) {
+	if !validKeyName.MatchString(name) {
+		return "", fmt.Errorf("name must be 1-64 characters using only letters, numbers, hyphens, and underscores")
 	}
-	if !validKeyTypes[args.Type] {
-		return toolhelp.ErrResult(fmt.Sprintf("unknown type %q: use gpg, ssh-agent, keychain, or env", args.Type))
+	if !validKeyTypes[keyType] {
+		return "", fmt.Errorf("unknown type %q: use gpg, ssh-agent, keychain, or env", keyType)
 	}
-	if args.Ref == "" {
-		return toolhelp.ErrResult("ref must not be empty")
+	if ref == "" {
+		return "", fmt.Errorf("ref must not be empty")
 	}
 
 	reg, err := loadRegistry()
 	if err != nil {
-		return toolhelp.ErrResult(err.Error())
+		return "", err
 	}
 
-	_, existed := reg.Keys[args.Name]
-	reg.Keys[args.Name] = keyEntry{
-		Type:        args.Type,
-		Ref:         args.Ref,
-		Description: args.Description,
+	_, existed := reg.Keys[name]
+	reg.Keys[name] = Entry{
+		Type:        keyType,
+		Ref:         ref,
+		Description: description,
 		AddedAt:     time.Now().UTC().Format(time.RFC3339),
 	}
 
 	if err := saveRegistry(reg); err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("could not save key registry: %v", err))
+		return "", fmt.Errorf("could not save key registry: %v", err)
 	}
 
-	action := "registered"
 	if existed {
-		action = "updated"
+		return "updated", nil
 	}
-	return toolhelp.TextResult(map[string]any{
-		"name":   args.Name,
-		"type":   args.Type,
-		"ref":    args.Ref,
-		"action": action,
-	})
+	return "registered", nil
 }
 
-func handleKeyList(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+// ListKeys returns a copy of the registry's key map.
+func ListKeys() (map[string]Entry, error) {
 	reg, err := loadRegistry()
 	if err != nil {
-		return toolhelp.ErrResult(err.Error())
+		return nil, err
 	}
-
-	keys := make([]map[string]any, 0, len(reg.Keys))
-	for name, entry := range reg.Keys {
-		k := map[string]any{
-			"name":     name,
-			"type":     entry.Type,
-			"ref":      entry.Ref,
-			"added_at": entry.AddedAt,
-		}
-		if entry.Description != "" {
-			k["description"] = entry.Description
-		}
-		keys = append(keys, k)
-	}
-
-	return toolhelp.TextResult(map[string]any{
-		"keys":  keys,
-		"count": len(keys),
-	})
+	return reg.Keys, nil
 }
 
-func handleKeyRemove(_ context.Context, _ *mcp.CallToolRequest, args keyRemoveArgs) (*mcp.CallToolResult, any, error) {
-	if args.Name == "" {
-		return toolhelp.ErrResult("name must not be empty")
+// RemoveKey removes a key from the registry by name.
+func RemoveKey(name string) error {
+	if name == "" {
+		return fmt.Errorf("name must not be empty")
 	}
 
 	reg, err := loadRegistry()
 	if err != nil {
-		return toolhelp.ErrResult(err.Error())
+		return err
 	}
 
-	if _, ok := reg.Keys[args.Name]; !ok {
-		return toolhelp.ErrResult(fmt.Sprintf("no key registered with name %q", args.Name))
+	if _, ok := reg.Keys[name]; !ok {
+		return fmt.Errorf("no key registered with name %q", name)
 	}
 
-	delete(reg.Keys, args.Name)
+	delete(reg.Keys, name)
 
 	if err := saveRegistry(reg); err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("could not save key registry: %v", err))
+		return fmt.Errorf("could not save key registry: %v", err)
 	}
-
-	return toolhelp.TextResult(map[string]any{
-		"name":   args.Name,
-		"action": "removed",
-	})
-}
-
-func registerKeyRegistry(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_register",
-		Description: "Register a named key reference in the local key registry (~/.config/mcp-cypher-kit/keys.yaml). Supports gpg (GPG fingerprint), ssh-agent (label), keychain (macOS/system keychain label), and env (environment variable name). If the name already exists it is overwritten.",
-	}, handleKeyRegister)
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_list",
-		Description: "List all key references registered in the local key registry.",
-	}, handleKeyList)
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "key_remove",
-		Description: "Remove a named key reference from the local key registry.",
-	}, handleKeyRemove)
+	return nil
 }

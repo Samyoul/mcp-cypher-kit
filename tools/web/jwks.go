@@ -4,35 +4,31 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/lestrrat-go/jwx/v3/jwk"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type jwksFetchArgs struct {
-	URL string `json:"url" jsonschema:"the JWKS endpoint URL"`
+// JWKSKey holds the parsed info for one key from a JWKS endpoint.
+type JWKSKey struct {
+	Kid          string `json:"kid,omitempty"`
+	Kty          string `json:"kty"`
+	Alg          string `json:"alg,omitempty"`
+	Use          string `json:"use,omitempty"`
+	PublicKeyPEM string `json:"public_key_pem,omitempty"`
+	Unsupported  bool   `json:"unsupported,omitempty"`
 }
 
-func handleJWKSFetch(ctx context.Context, _ *mcp.CallToolRequest, args jwksFetchArgs) (*mcp.CallToolResult, any, error) {
-	keySet, err := jwk.Fetch(ctx, args.URL)
+// FetchKeys fetches a JWKS endpoint and returns the parsed key set.
+func FetchKeys(ctx context.Context, url string) ([]JWKSKey, error) {
+	keySet, err := jwk.Fetch(ctx, url)
 	if err != nil {
-		return toolhelp.ErrResult(fmt.Sprintf("failed to fetch JWKS from %s: %v", args.URL, err))
+		return nil, fmt.Errorf("failed to fetch JWKS from %s: %v", url, err)
 	}
 
-	type keyInfo struct {
-		Kid          string `json:"kid,omitempty"`
-		Kty          string `json:"kty"`
-		Alg          string `json:"alg,omitempty"`
-		Use          string `json:"use,omitempty"`
-		PublicKeyPEM string `json:"public_key_pem,omitempty"`
-		Unsupported  bool   `json:"unsupported,omitempty"`
-	}
-
-	keys := make([]keyInfo, 0, keySet.Len())
+	keys := make([]JWKSKey, 0, keySet.Len())
 	for i := 0; i < keySet.Len(); i++ {
 		k, _ := keySet.Key(i)
 
-		info := keyInfo{
+		info := JWKSKey{
 			Kty: k.KeyType().String(),
 		}
 		if kid, ok := k.KeyID(); ok && kid != "" {
@@ -48,7 +44,7 @@ func handleJWKSFetch(ctx context.Context, _ *mcp.CallToolRequest, args jwksFetch
 		var raw any
 		if err := jwk.Export(k, &raw); err != nil {
 			info.Unsupported = true
-		} else if pemStr, err := toolhelp.MarshalPublicKey(raw); err != nil {
+		} else if pemStr, err := marshalPublicKey(raw); err != nil {
 			info.Unsupported = true
 		} else {
 			info.PublicKeyPEM = pemStr
@@ -57,15 +53,5 @@ func handleJWKSFetch(ctx context.Context, _ *mcp.CallToolRequest, args jwksFetch
 		keys = append(keys, info)
 	}
 
-	return toolhelp.TextResult(map[string]any{
-		"keys":      keys,
-		"key_count": len(keys),
-	})
-}
-
-func registerJWKS(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "jwks_fetch",
-		Description: "Fetch and display the public keys from a JWKS endpoint. Each key includes a public_key_pem field ready to pass into jwt_verify or ecdsa_verify.",
-	}, handleJWKSFetch)
+	return keys, nil
 }
