@@ -3,7 +3,6 @@
 package sanitise
 
 import (
-	"bytes"
 	"errors"
 )
 
@@ -50,14 +49,4 @@ func Strip(data []byte) (*Result, error) {
 	default:
 		return nil, errors.New("unsupported format: provide a JPEG, PNG, GIF, PDF, DOCX, XLSX or PPTX file")
 	}
-}
-
-func isJPEG(data []byte) bool {
-	return len(data) >= 2 && data[0] == 0xFF && data[1] == 0xD8
-}
-
-var pngSignature = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
-
-func isPNG(data []byte) bool {
-	return len(data) >= 8 && bytes.Equal(data[:8], pngSignature)
 }

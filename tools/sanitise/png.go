@@ -6,6 +6,8 @@ import (
 	"fmt"
 )
 
+var pngSignature = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+
 // pngStripChunks maps PNG chunk types to their human-readable metadata label.
 var pngStripChunks = map[string]string{
 	"tEXt": "text-metadata",
@@ -13,6 +15,10 @@ var pngStripChunks = map[string]string{
 	"zTXt": "text-metadata",
 	"tIME": "timestamp",
 	"eXIf": "exif",
+}
+
+func isPNG(data []byte) bool {
+	return len(data) >= 8 && bytes.Equal(data[:8], pngSignature)
 }
 
 // stripPNG parses PNG chunks and removes metadata chunks. Mandatory chunks

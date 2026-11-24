@@ -6,6 +6,10 @@ import (
 	"fmt"
 )
 
+func isJPEG(data []byte) bool {
+	return len(data) >= 2 && data[0] == 0xFF && data[1] == 0xD8
+}
+
 // stripJPEG parses JPEG segments and removes metadata segments. It never
 // re-encodes the image data so quality is preserved exactly.
 //
