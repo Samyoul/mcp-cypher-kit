@@ -1,11 +1,11 @@
-package tools
+package keys
 
 import (
 	"context"
 	"time"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
-
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -62,7 +62,7 @@ func handleKeyDiscover(_ context.Context, _ *mcp.CallToolRequest, args keyDiscov
 	if len(skipped) > 0 {
 		result["skipped"] = skipped
 	}
-	return textResult(result)
+	return toolhelp.TextResult(result)
 }
 
 // annotateExpired marks keys whose expiry date is in the past.

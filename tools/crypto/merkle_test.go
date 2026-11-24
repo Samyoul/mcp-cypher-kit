@@ -1,4 +1,4 @@
-package tools
+package crypto
 
 import (
 	"context"

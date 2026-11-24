@@ -1,9 +1,10 @@
-package tools
+package web
 
 import (
 	"context"
 	"fmt"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -15,7 +16,7 @@ type jwksFetchArgs struct {
 func handleJWKSFetch(ctx context.Context, _ *mcp.CallToolRequest, args jwksFetchArgs) (*mcp.CallToolResult, any, error) {
 	keySet, err := jwk.Fetch(ctx, args.URL)
 	if err != nil {
-		return errResult(fmt.Sprintf("failed to fetch JWKS from %s: %v", args.URL, err))
+		return toolhelp.ErrResult(fmt.Sprintf("failed to fetch JWKS from %s: %v", args.URL, err))
 	}
 
 	type keyInfo struct {
@@ -47,7 +48,7 @@ func handleJWKSFetch(ctx context.Context, _ *mcp.CallToolRequest, args jwksFetch
 		var raw any
 		if err := jwk.Export(k, &raw); err != nil {
 			info.Unsupported = true
-		} else if pemStr, err := marshalPublicKey(raw); err != nil {
+		} else if pemStr, err := toolhelp.MarshalPublicKey(raw); err != nil {
 			info.Unsupported = true
 		} else {
 			info.PublicKeyPEM = pemStr
@@ -56,7 +57,7 @@ func handleJWKSFetch(ctx context.Context, _ *mcp.CallToolRequest, args jwksFetch
 		keys = append(keys, info)
 	}
 
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"keys":      keys,
 		"key_count": len(keys),
 	})

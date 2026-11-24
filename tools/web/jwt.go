@@ -1,4 +1,4 @@
-package tools
+package web
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
@@ -23,26 +24,26 @@ type jwtDecodeArgs struct {
 func handleJWTDecode(_ context.Context, _ *mcp.CallToolRequest, args jwtDecodeArgs) (*mcp.CallToolResult, any, error) {
 	parts := strings.Split(strings.TrimSpace(args.Token), ".")
 	if len(parts) != 3 {
-		return errResult("invalid JWT: expected 3 dot-separated parts")
+		return toolhelp.ErrResult("invalid JWT: expected 3 dot-separated parts")
 	}
 
 	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid JWT header encoding: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT header encoding: %v", err))
 	}
 	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid JWT payload encoding: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT payload encoding: %v", err))
 	}
 
 	var header map[string]any
 	var payload map[string]any
 
 	if err := json.Unmarshal(headerBytes, &header); err != nil {
-		return errResult(fmt.Sprintf("invalid JWT header JSON: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT header JSON: %v", err))
 	}
 	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		return errResult(fmt.Sprintf("invalid JWT payload JSON: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid JWT payload JSON: %v", err))
 	}
 
 	now := time.Now()
@@ -79,7 +80,7 @@ func handleJWTDecode(_ context.Context, _ *mcp.CallToolRequest, args jwtDecodeAr
 		result["warning"] = "alg is 'none' -- this token has no cryptographic signature"
 	}
 
-	return textResult(result)
+	return toolhelp.TextResult(result)
 }
 
 // jwt_verify ----------------------------------------------------------------
@@ -93,10 +94,10 @@ type jwtVerifyArgs struct {
 
 func handleJWTVerify(ctx context.Context, _ *mcp.CallToolRequest, args jwtVerifyArgs) (*mcp.CallToolResult, any, error) {
 	if args.JWKSUrl == "" && args.PublicKeyPEM == "" {
-		return errResult("one of jwks_url or public_key_pem is required")
+		return toolhelp.ErrResult("one of jwks_url or public_key_pem is required")
 	}
 	if args.JWKSUrl != "" && args.PublicKeyPEM != "" {
-		return errResult("provide jwks_url or public_key_pem, not both")
+		return toolhelp.ErrResult("provide jwks_url or public_key_pem, not both")
 	}
 
 	parseOpts := []jwt.ParseOption{
@@ -112,26 +113,26 @@ func handleJWTVerify(ctx context.Context, _ *mcp.CallToolRequest, args jwtVerify
 	if args.JWKSUrl != "" {
 		keySet, err := jwk.Fetch(ctx, args.JWKSUrl)
 		if err != nil {
-			return errResult(fmt.Sprintf("failed to fetch JWKS from %s: %v", args.JWKSUrl, err))
+			return toolhelp.ErrResult(fmt.Sprintf("failed to fetch JWKS from %s: %v", args.JWKSUrl, err))
 		}
 		parseOpts = append(parseOpts, jwt.WithKeySet(keySet))
 		token, parseErr = jwt.Parse([]byte(args.Token), parseOpts...)
 	} else {
 		key, err := jwk.ParseKey([]byte(args.PublicKeyPEM), jwk.WithPEM(true))
 		if err != nil {
-			return errResult(fmt.Sprintf("failed to parse public key PEM: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("failed to parse public key PEM: %v", err))
 		}
 		// determine algorithm from JWT header
 		alg, err := algFromHeader(args.Token)
 		if err != nil {
-			return errResult(fmt.Sprintf("could not determine algorithm from JWT header: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("could not determine algorithm from JWT header: %v", err))
 		}
 		parseOpts = append(parseOpts, jwt.WithKey(alg, key))
 		token, parseErr = jwt.Parse([]byte(args.Token), parseOpts...)
 	}
 
 	if parseErr != nil {
-		return textResult(map[string]any{
+		return toolhelp.TextResult(map[string]any{
 			"valid": false,
 			"error": parseErr.Error(),
 		})
@@ -155,7 +156,7 @@ func handleJWTVerify(ctx context.Context, _ *mcp.CallToolRequest, args jwtVerify
 		claims["nbf_human"] = nbf.UTC().Format(time.RFC3339)
 	}
 
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"valid":  true,
 		"claims": claims,
 		"error":  nil,

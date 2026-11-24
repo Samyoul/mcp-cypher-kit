@@ -1,4 +1,4 @@
-package tools
+package crypto
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"hash"
 	"os"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -24,16 +25,16 @@ type hmacArgs struct {
 
 func handleHMAC(_ context.Context, _ *mcp.CallToolRequest, args hmacArgs) (*mcp.CallToolResult, any, error) {
 	if args.SecretEnv == "" {
-		return errResult("secret_env is required")
+		return toolhelp.ErrResult("secret_env is required")
 	}
 	secret := os.Getenv(args.SecretEnv)
 	if secret == "" {
-		return errResult(fmt.Sprintf("environment variable %q is not set or empty", args.SecretEnv))
+		return toolhelp.ErrResult(fmt.Sprintf("environment variable %q is not set or empty", args.SecretEnv))
 	}
 
-	dataBytes, err := decodeData(args.Data, args.Encoding)
+	dataBytes, err := toolhelp.DecodeData(args.Data, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid data: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid data: %v", err))
 	}
 
 	outEncoding := args.OutputEncoding
@@ -48,14 +49,14 @@ func handleHMAC(_ context.Context, _ *mcp.CallToolRequest, args hmacArgs) (*mcp.
 
 	h, err := newHMACHash(alg, []byte(secret))
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 	h.Write(dataBytes)
 	mac := h.Sum(nil)
 
-	encoded, err := encodeData(mac, outEncoding)
+	encoded, err := toolhelp.EncodeData(mac, outEncoding)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 
 	result := map[string]any{
@@ -64,14 +65,14 @@ func handleHMAC(_ context.Context, _ *mcp.CallToolRequest, args hmacArgs) (*mcp.
 	}
 
 	if args.Tag != "" {
-		tagBytes, err := decodeData(args.Tag, outEncoding)
+		tagBytes, err := toolhelp.DecodeData(args.Tag, outEncoding)
 		if err != nil {
-			return errResult(fmt.Sprintf("invalid tag encoding: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("invalid tag encoding: %v", err))
 		}
 		result["valid"] = hmac.Equal(mac, tagBytes)
 	}
 
-	return textResult(result)
+	return toolhelp.TextResult(result)
 }
 
 func newHMACHash(algorithm string, key []byte) (hash.Hash, error) {

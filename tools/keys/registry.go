@@ -1,4 +1,4 @@
-package tools
+package keys
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gopkg.in/yaml.v3"
 )
@@ -90,18 +91,18 @@ func saveRegistry(reg keyRegistry) error {
 
 func handleKeyRegister(_ context.Context, _ *mcp.CallToolRequest, args keyRegisterArgs) (*mcp.CallToolResult, any, error) {
 	if !validKeyName.MatchString(args.Name) {
-		return errResult("name must be 1-64 characters using only letters, numbers, hyphens, and underscores")
+		return toolhelp.ErrResult("name must be 1-64 characters using only letters, numbers, hyphens, and underscores")
 	}
 	if !validKeyTypes[args.Type] {
-		return errResult(fmt.Sprintf("unknown type %q: use gpg, ssh-agent, keychain, or env", args.Type))
+		return toolhelp.ErrResult(fmt.Sprintf("unknown type %q: use gpg, ssh-agent, keychain, or env", args.Type))
 	}
 	if args.Ref == "" {
-		return errResult("ref must not be empty")
+		return toolhelp.ErrResult("ref must not be empty")
 	}
 
 	reg, err := loadRegistry()
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 
 	_, existed := reg.Keys[args.Name]
@@ -113,14 +114,14 @@ func handleKeyRegister(_ context.Context, _ *mcp.CallToolRequest, args keyRegist
 	}
 
 	if err := saveRegistry(reg); err != nil {
-		return errResult(fmt.Sprintf("could not save key registry: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("could not save key registry: %v", err))
 	}
 
 	action := "registered"
 	if existed {
 		action = "updated"
 	}
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"name":   args.Name,
 		"type":   args.Type,
 		"ref":    args.Ref,
@@ -131,7 +132,7 @@ func handleKeyRegister(_ context.Context, _ *mcp.CallToolRequest, args keyRegist
 func handleKeyList(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	reg, err := loadRegistry()
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 
 	keys := make([]map[string]any, 0, len(reg.Keys))
@@ -148,7 +149,7 @@ func handleKeyList(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.
 		keys = append(keys, k)
 	}
 
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"keys":  keys,
 		"count": len(keys),
 	})
@@ -156,25 +157,25 @@ func handleKeyList(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.
 
 func handleKeyRemove(_ context.Context, _ *mcp.CallToolRequest, args keyRemoveArgs) (*mcp.CallToolResult, any, error) {
 	if args.Name == "" {
-		return errResult("name must not be empty")
+		return toolhelp.ErrResult("name must not be empty")
 	}
 
 	reg, err := loadRegistry()
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 
 	if _, ok := reg.Keys[args.Name]; !ok {
-		return errResult(fmt.Sprintf("no key registered with name %q", args.Name))
+		return toolhelp.ErrResult(fmt.Sprintf("no key registered with name %q", args.Name))
 	}
 
 	delete(reg.Keys, args.Name)
 
 	if err := saveRegistry(reg); err != nil {
-		return errResult(fmt.Sprintf("could not save key registry: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("could not save key registry: %v", err))
 	}
 
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"name":   args.Name,
 		"action": "removed",
 	})

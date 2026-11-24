@@ -1,4 +1,4 @@
-package tools
+package toolhelp
 
 import (
 	"crypto/ecdsa"
@@ -14,7 +14,7 @@ import (
 // decodeData tests
 
 func TestDecodeData_Empty(t *testing.T) {
-	b, err := decodeData("hello", "")
+	b, err := DecodeData("hello", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestDecodeData_Empty(t *testing.T) {
 }
 
 func TestDecodeData_Hex(t *testing.T) {
-	b, err := decodeData("deadbeef", "hex")
+	b, err := DecodeData("deadbeef", "hex")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestDecodeData_Hex(t *testing.T) {
 
 func TestDecodeData_Base64(t *testing.T) {
 	input := base64.StdEncoding.EncodeToString([]byte("hello world"))
-	b, err := decodeData(input, "base64")
+	b, err := DecodeData(input, "base64")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -46,21 +46,21 @@ func TestDecodeData_Base64(t *testing.T) {
 }
 
 func TestDecodeData_InvalidHex(t *testing.T) {
-	_, err := decodeData("zzzz", "hex")
+	_, err := DecodeData("zzzz", "hex")
 	if err == nil {
 		t.Fatal("expected error for invalid hex, got nil")
 	}
 }
 
 func TestDecodeData_InvalidBase64(t *testing.T) {
-	_, err := decodeData("not!valid!base64!!!", "base64")
+	_, err := DecodeData("not!valid!base64!!!", "base64")
 	if err == nil {
 		t.Fatal("expected error for invalid base64, got nil")
 	}
 }
 
 func TestDecodeData_UnknownEncoding(t *testing.T) {
-	_, err := decodeData("data", "rot13")
+	_, err := DecodeData("data", "rot13")
 	if err == nil {
 		t.Fatal("expected error for unknown encoding, got nil")
 	}
@@ -72,7 +72,7 @@ func TestDecodeData_UnknownEncoding(t *testing.T) {
 // encodeData tests
 
 func TestEncodeData_Hex(t *testing.T) {
-	s, err := encodeData([]byte{0xde, 0xad, 0xbe, 0xef}, "hex")
+	s, err := EncodeData([]byte{0xde, 0xad, 0xbe, 0xef}, "hex")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestEncodeData_Hex(t *testing.T) {
 }
 
 func TestEncodeData_Base64(t *testing.T) {
-	s, err := encodeData([]byte("hello world"), "base64")
+	s, err := EncodeData([]byte("hello world"), "base64")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestEncodeData_Base64(t *testing.T) {
 }
 
 func TestEncodeData_Empty(t *testing.T) {
-	s, err := encodeData([]byte("hello"), "")
+	s, err := EncodeData([]byte("hello"), "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestEncodeData_Empty(t *testing.T) {
 }
 
 func TestEncodeData_UnknownEncoding(t *testing.T) {
-	_, err := encodeData([]byte("data"), "rot13")
+	_, err := EncodeData([]byte("data"), "rot13")
 	if err == nil {
 		t.Fatal("expected error for unknown encoding, got nil")
 	}
@@ -116,11 +116,11 @@ func TestEncodeData_UnknownEncoding(t *testing.T) {
 
 func TestEncodeDecodeRoundtrip_Hex(t *testing.T) {
 	original := []byte("roundtrip test data \x00\xff")
-	encoded, err := encodeData(original, "hex")
+	encoded, err := EncodeData(original, "hex")
 	if err != nil {
 		t.Fatalf("encode error: %v", err)
 	}
-	decoded, err := decodeData(encoded, "hex")
+	decoded, err := DecodeData(encoded, "hex")
 	if err != nil {
 		t.Fatalf("decode error: %v", err)
 	}
@@ -131,11 +131,11 @@ func TestEncodeDecodeRoundtrip_Hex(t *testing.T) {
 
 func TestEncodeDecodeRoundtrip_Base64(t *testing.T) {
 	original := []byte("roundtrip test data \x00\xff")
-	encoded, err := encodeData(original, "base64")
+	encoded, err := EncodeData(original, "base64")
 	if err != nil {
 		t.Fatalf("encode error: %v", err)
 	}
-	decoded, err := decodeData(encoded, "base64")
+	decoded, err := DecodeData(encoded, "base64")
 	if err != nil {
 		t.Fatalf("decode error: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestMarshalPublicKey_ECDSA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
-	pem, err := marshalPublicKey(key.Public())
+	pem, err := MarshalPublicKey(key.Public())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestMarshalPublicKey_ECDSA(t *testing.T) {
 }
 
 func TestMarshalPublicKey_Unsupported(t *testing.T) {
-	_, err := marshalPublicKey("not a key")
+	_, err := MarshalPublicKey("not a key")
 	if err == nil {
 		t.Fatal("expected error for unsupported key type, got nil")
 	}
@@ -173,7 +173,7 @@ func TestMarshalPublicKey_Unsupported(t *testing.T) {
 // errResult / textResult tests
 
 func TestErrResult(t *testing.T) {
-	result, _, err := errResult("something went wrong")
+	result, _, err := ErrResult("something went wrong")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -186,7 +186,7 @@ func TestErrResult(t *testing.T) {
 }
 
 func TestTextResult(t *testing.T) {
-	result, _, err := textResult(map[string]any{"key": "value"})
+	result, _, err := TextResult(map[string]any{"key": "value"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestTextResult(t *testing.T) {
 }
 
 func TestTextResult_ContainsJSON(t *testing.T) {
-	result, _, _ := textResult(map[string]any{"hello": "world"})
+	result, _, _ := TextResult(map[string]any{"hello": "world"})
 	text := result.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, `"hello"`) || !strings.Contains(text, `"world"`) {
 		t.Errorf("expected JSON output, got: %s", text)

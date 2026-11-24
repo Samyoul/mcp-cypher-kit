@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/stego"
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -25,13 +26,13 @@ type stegoExtractArgs struct {
 
 func handleStegoEmbed(_ context.Context, _ *mcp.CallToolRequest, args stegoEmbedArgs) (*mcp.CallToolResult, any, error) {
 	if args.Data == "" && args.Path == "" {
-		return errResult("provide either data (base64) or path")
+		return toolhelp.ErrResult("provide either data (base64) or path")
 	}
 	if args.Data != "" && args.Path != "" {
-		return errResult("provide either data or path, not both")
+		return toolhelp.ErrResult("provide either data or path, not both")
 	}
 	if args.Message == "" {
-		return errResult("message is required")
+		return toolhelp.ErrResult("message is required")
 	}
 
 	var carrier []byte
@@ -39,32 +40,32 @@ func handleStegoEmbed(_ context.Context, _ *mcp.CallToolRequest, args stegoEmbed
 	if args.Path != "" {
 		carrier, err = os.ReadFile(args.Path)
 		if err != nil {
-			return errResult(fmt.Sprintf("could not read file: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("could not read file: %v", err))
 		}
 	} else {
 		carrier, err = base64.StdEncoding.DecodeString(args.Data)
 		if err != nil {
-			return errResult(fmt.Sprintf("invalid base64 data: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("invalid base64 data: %v", err))
 		}
 	}
 
-	message, err := decodeData(args.Message, args.MessageEncoding)
+	message, err := toolhelp.DecodeData(args.Message, args.MessageEncoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid message: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid message: %v", err))
 	}
 
 	result, err := stego.Embed(carrier, message)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 
 	if args.Path != "" {
 		if err := os.WriteFile(args.Path, result.Data, 0o600); err != nil {
-			return errResult(fmt.Sprintf("could not write file: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("could not write file: %v", err))
 		}
 	}
 
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"format":         result.Format,
 		"capacity_bytes": result.CapacityBytes,
 		"message_bytes":  result.MessageBytes,
@@ -74,10 +75,10 @@ func handleStegoEmbed(_ context.Context, _ *mcp.CallToolRequest, args stegoEmbed
 
 func handleStegoExtract(_ context.Context, _ *mcp.CallToolRequest, args stegoExtractArgs) (*mcp.CallToolResult, any, error) {
 	if args.Data == "" && args.Path == "" {
-		return errResult("provide either data (base64) or path")
+		return toolhelp.ErrResult("provide either data (base64) or path")
 	}
 	if args.Data != "" && args.Path != "" {
-		return errResult("provide either data or path, not both")
+		return toolhelp.ErrResult("provide either data or path, not both")
 	}
 
 	var carrier []byte
@@ -85,23 +86,23 @@ func handleStegoExtract(_ context.Context, _ *mcp.CallToolRequest, args stegoExt
 	if args.Path != "" {
 		carrier, err = os.ReadFile(args.Path)
 		if err != nil {
-			return errResult(fmt.Sprintf("could not read file: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("could not read file: %v", err))
 		}
 	} else {
 		carrier, err = base64.StdEncoding.DecodeString(args.Data)
 		if err != nil {
-			return errResult(fmt.Sprintf("invalid base64 data: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("invalid base64 data: %v", err))
 		}
 	}
 
 	result, err := stego.Extract(carrier)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 
-	msg, err := encodeData(result.Message, args.MessageEncoding)
+	msg, err := toolhelp.EncodeData(result.Message, args.MessageEncoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("cannot encode message: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("cannot encode message: %v", err))
 	}
 
 	resp := map[string]any{
@@ -111,7 +112,7 @@ func handleStegoExtract(_ context.Context, _ *mcp.CallToolRequest, args stegoExt
 	if args.MessageEncoding != "" {
 		resp["message_encoding"] = args.MessageEncoding
 	}
-	return textResult(resp)
+	return toolhelp.TextResult(resp)
 }
 
 func registerStego(s *mcp.Server) {

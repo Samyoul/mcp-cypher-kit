@@ -1,10 +1,11 @@
-package tools
+package keys
 
 import (
 	"context"
 	"fmt"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/keyadapters"
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -52,21 +53,21 @@ func resolveAdapter(name string) (keyadapters.Adapter, keyEntry, error) {
 func handleKeySign(_ context.Context, _ *mcp.CallToolRequest, args keySignArgs) (*mcp.CallToolResult, any, error) {
 	backend, entry, err := resolveAdapter(args.KeyName)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
-	data, err := decodeData(args.Data, args.Encoding)
+	data, err := toolhelp.DecodeData(args.Data, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid data encoding: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid data encoding: %v", err))
 	}
 	sig, err := backend.Sign(entry.Ref, data)
 	if err != nil {
-		return errResult(fmt.Sprintf("sign failed: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("sign failed: %v", err))
 	}
-	encoded, err := encodeData(sig, args.Encoding)
+	encoded, err := toolhelp.EncodeData(sig, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("could not encode signature: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("could not encode signature: %v", err))
 	}
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"key_name":  args.KeyName,
 		"key_type":  entry.Type,
 		"signature": encoded,
@@ -76,21 +77,21 @@ func handleKeySign(_ context.Context, _ *mcp.CallToolRequest, args keySignArgs) 
 func handleKeyVerify(_ context.Context, _ *mcp.CallToolRequest, args keyVerifyArgs) (*mcp.CallToolResult, any, error) {
 	backend, entry, err := resolveAdapter(args.KeyName)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
-	data, err := decodeData(args.Data, args.Encoding)
+	data, err := toolhelp.DecodeData(args.Data, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid data encoding: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid data encoding: %v", err))
 	}
-	sig, err := decodeData(args.Signature, args.Encoding)
+	sig, err := toolhelp.DecodeData(args.Signature, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid signature encoding: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid signature encoding: %v", err))
 	}
 	ok, err := backend.Verify(entry.Ref, data, sig)
 	if err != nil {
-		return errResult(fmt.Sprintf("verify failed: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("verify failed: %v", err))
 	}
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"key_name": args.KeyName,
 		"key_type": entry.Type,
 		"verified": ok,
@@ -100,17 +101,17 @@ func handleKeyVerify(_ context.Context, _ *mcp.CallToolRequest, args keyVerifyAr
 func handleKeyEncrypt(_ context.Context, _ *mcp.CallToolRequest, args keyEncryptArgs) (*mcp.CallToolResult, any, error) {
 	backend, entry, err := resolveAdapter(args.KeyName)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 	ciphertext, err := backend.Encrypt(entry.Ref, []byte(args.Data))
 	if err != nil {
-		return errResult(fmt.Sprintf("encrypt failed: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("encrypt failed: %v", err))
 	}
-	encoded, err := encodeData(ciphertext, args.Encoding)
+	encoded, err := toolhelp.EncodeData(ciphertext, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("could not encode ciphertext: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("could not encode ciphertext: %v", err))
 	}
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"key_name":   args.KeyName,
 		"key_type":   entry.Type,
 		"ciphertext": encoded,
@@ -120,17 +121,17 @@ func handleKeyEncrypt(_ context.Context, _ *mcp.CallToolRequest, args keyEncrypt
 func handleKeyDecrypt(_ context.Context, _ *mcp.CallToolRequest, args keyDecryptArgs) (*mcp.CallToolResult, any, error) {
 	backend, entry, err := resolveAdapter(args.KeyName)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
-	ciphertext, err := decodeData(args.Ciphertext, args.Encoding)
+	ciphertext, err := toolhelp.DecodeData(args.Ciphertext, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid ciphertext encoding: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid ciphertext encoding: %v", err))
 	}
 	plaintext, err := backend.Decrypt(entry.Ref, ciphertext)
 	if err != nil {
-		return errResult(fmt.Sprintf("decrypt failed: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("decrypt failed: %v", err))
 	}
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"key_name":  args.KeyName,
 		"key_type":  entry.Type,
 		"plaintext": string(plaintext),

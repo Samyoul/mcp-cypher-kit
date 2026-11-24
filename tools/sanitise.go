@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/sanitise"
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -17,10 +18,10 @@ type sanitiseArgs struct {
 
 func handleSanitise(_ context.Context, _ *mcp.CallToolRequest, args sanitiseArgs) (*mcp.CallToolResult, any, error) {
 	if args.Data == "" && args.Path == "" {
-		return errResult("provide either data (base64) or path")
+		return toolhelp.ErrResult("provide either data (base64) or path")
 	}
 	if args.Data != "" && args.Path != "" {
-		return errResult("provide either data or path, not both")
+		return toolhelp.ErrResult("provide either data or path, not both")
 	}
 
 	var input []byte
@@ -29,23 +30,23 @@ func handleSanitise(_ context.Context, _ *mcp.CallToolRequest, args sanitiseArgs
 	if args.Path != "" {
 		input, err = os.ReadFile(args.Path)
 		if err != nil {
-			return errResult(fmt.Sprintf("could not read file: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("could not read file: %v", err))
 		}
 	} else {
 		input, err = base64.StdEncoding.DecodeString(args.Data)
 		if err != nil {
-			return errResult(fmt.Sprintf("invalid base64 data: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("invalid base64 data: %v", err))
 		}
 	}
 
 	result, err := sanitise.Strip(input)
 	if err != nil {
-		return errResult(err.Error())
+		return toolhelp.ErrResult(err.Error())
 	}
 
 	if args.Path != "" {
 		if err := os.WriteFile(args.Path, result.Data, 0o600); err != nil {
-			return errResult(fmt.Sprintf("could not write sanitised file: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("could not write sanitised file: %v", err))
 		}
 	}
 
@@ -54,7 +55,7 @@ func handleSanitise(_ context.Context, _ *mcp.CallToolRequest, args sanitiseArgs
 		stripped = []string{}
 	}
 
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"format":      result.Format,
 		"stripped":    stripped,
 		"data":        base64.StdEncoding.EncodeToString(result.Data),

@@ -1,8 +1,10 @@
-package tools
+package web
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
@@ -13,8 +15,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func hashBytes(b []byte, algorithm string) []byte {
+	switch algorithm {
+	case "sha1":
+		d := sha1.Sum(b)
+		return d[:]
+	case "sha256":
+		d := sha256.Sum256(b)
+		return d[:]
+	default:
+		return nil
+	}
+}
 
 type certInspectArgs struct {
 	Cert string `json:"cert" jsonschema:"PEM-encoded certificate, hostname:port, or full URL (https://example.com) to fetch the live TLS certificate"`
@@ -29,7 +45,7 @@ func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspe
 		// PEM input -- may contain a chain
 		parsed, err := parsePEMCerts(input)
 		if err != nil {
-			return errResult(fmt.Sprintf("failed to parse PEM: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("failed to parse PEM: %v", err))
 		}
 		certs = parsed
 	} else {
@@ -37,11 +53,11 @@ func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspe
 		if strings.Contains(addr, "://") {
 			u, err := url.Parse(addr)
 			if err != nil {
-				return errResult(fmt.Sprintf("invalid URL: %v", err))
+				return toolhelp.ErrResult(fmt.Sprintf("invalid URL: %v", err))
 			}
 			addr = u.Host
 			if addr == "" {
-				return errResult("could not extract host from URL")
+				return toolhelp.ErrResult("could not extract host from URL")
 			}
 		}
 		// ensure port is present
@@ -50,13 +66,13 @@ func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspe
 		}
 		fetched, err := fetchTLSCerts(addr)
 		if err != nil {
-			return errResult(fmt.Sprintf("failed to fetch TLS certificate from %s: %v", addr, err))
+			return toolhelp.ErrResult(fmt.Sprintf("failed to fetch TLS certificate from %s: %v", addr, err))
 		}
 		certs = fetched
 	}
 
 	if len(certs) == 0 {
-		return errResult("no certificates found")
+		return toolhelp.ErrResult("no certificates found")
 	}
 
 	results := make([]map[string]any, 0, len(certs))
@@ -65,9 +81,9 @@ func handleCertInspect(_ context.Context, _ *mcp.CallToolRequest, args certInspe
 	}
 
 	if len(results) == 1 {
-		return textResult(results[0])
+		return toolhelp.TextResult(results[0])
 	}
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"certificates": results,
 		"chain_length": len(results),
 	})
@@ -166,7 +182,7 @@ func describePublicKey(cert *x509.Certificate) (map[string]any, string) {
 		info["algorithm"] = cert.PublicKeyAlgorithm.String()
 	}
 
-	pemStr, _ := marshalPublicKey(cert.PublicKey)
+	pemStr, _ := toolhelp.MarshalPublicKey(cert.PublicKey)
 	return info, pemStr
 }
 

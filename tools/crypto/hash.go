@@ -1,4 +1,4 @@
-package tools
+package crypto
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"crypto/sha512"
 	"fmt"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/crypto/blake2b"
 	"golang.org/x/crypto/sha3"
@@ -22,9 +23,9 @@ type hashArgs struct {
 }
 
 func handleHash(_ context.Context, _ *mcp.CallToolRequest, args hashArgs) (*mcp.CallToolResult, any, error) {
-	dataBytes, err := decodeData(args.Data, args.Encoding)
+	dataBytes, err := toolhelp.DecodeData(args.Data, args.Encoding)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid data: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid data: %v", err))
 	}
 
 	outEncoding := args.OutputEncoding
@@ -41,16 +42,16 @@ func handleHash(_ context.Context, _ *mcp.CallToolRequest, args hashArgs) (*mcp.
 	for _, alg := range algs {
 		digest, err := hashData(dataBytes, alg)
 		if err != nil {
-			return errResult(err.Error())
+			return toolhelp.ErrResult(err.Error())
 		}
-		encoded, err := encodeData(digest, outEncoding)
+		encoded, err := toolhelp.EncodeData(digest, outEncoding)
 		if err != nil {
-			return errResult(err.Error())
+			return toolhelp.ErrResult(err.Error())
 		}
 		result[alg] = encoded
 	}
 
-	return textResult(result)
+	return toolhelp.TextResult(result)
 }
 
 // hashData hashes b with the named algorithm and returns the digest bytes.

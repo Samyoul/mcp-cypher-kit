@@ -1,4 +1,4 @@
-package tools
+package crypto
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,13 +41,13 @@ func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVe
 	if args.LeafIsRaw {
 		digest, err := hashData([]byte(args.Leaf), alg)
 		if err != nil {
-			return errResult(err.Error())
+			return toolhelp.ErrResult(err.Error())
 		}
 		current = digest
 	} else {
 		b, err := hex.DecodeString(args.Leaf)
 		if err != nil {
-			return errResult(fmt.Sprintf("invalid leaf hex: %v", err))
+			return toolhelp.ErrResult(fmt.Sprintf("invalid leaf hex: %v", err))
 		}
 		current = b
 	}
@@ -54,7 +55,7 @@ func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVe
 	// decode expected root
 	expectedRoot, err := hex.DecodeString(args.Root)
 	if err != nil {
-		return errResult(fmt.Sprintf("invalid root hex: %v", err))
+		return toolhelp.ErrResult(fmt.Sprintf("invalid root hex: %v", err))
 	}
 
 	steps := make([]merkleStep, 0, len(args.Proof))
@@ -62,7 +63,7 @@ func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVe
 	for _, node := range args.Proof {
 		sibling, err := hex.DecodeString(node.Hash)
 		if err != nil {
-			return errResult(fmt.Sprintf("invalid proof node hash %q: %v", node.Hash, err))
+			return toolhelp.ErrResult(fmt.Sprintf("invalid proof node hash %q: %v", node.Hash, err))
 		}
 
 		var left, right []byte
@@ -79,14 +80,14 @@ func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVe
 			case "right":
 				left, right = current, sibling
 			default:
-				return errResult(fmt.Sprintf("proof node position must be 'left' or 'right', got %q", node.Position))
+				return toolhelp.ErrResult(fmt.Sprintf("proof node position must be 'left' or 'right', got %q", node.Position))
 			}
 		}
 
 		combined := append(left, right...)
 		parent, err := hashData(combined, alg)
 		if err != nil {
-			return errResult(err.Error())
+			return toolhelp.ErrResult(err.Error())
 		}
 
 		steps = append(steps, merkleStep{
@@ -102,7 +103,7 @@ func handleMerkleVerify(_ context.Context, _ *mcp.CallToolRequest, args merkleVe
 	expectedRootHex := hex.EncodeToString(expectedRoot)
 	valid := computedRoot == expectedRootHex
 
-	return textResult(map[string]any{
+	return toolhelp.TextResult(map[string]any{
 		"valid":         valid,
 		"computed_root": computedRoot,
 		"expected_root": expectedRootHex,

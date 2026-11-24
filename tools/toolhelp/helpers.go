@@ -1,4 +1,4 @@
-package tools
+package toolhelp
 
 import (
 	"bytes"
@@ -12,24 +12,24 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func textResult(v any) (*mcp.CallToolResult, any, error) {
+func TextResult(v any) (*mcp.CallToolResult, any, error) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return errResult(fmt.Sprintf("failed to marshal result: %v", err))
+		return ErrResult(fmt.Sprintf("failed to marshal result: %v", err))
 	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{&mcp.TextContent{Text: string(b)}},
 	}, nil, nil
 }
 
-func errResult(msg string) (*mcp.CallToolResult, any, error) {
+func ErrResult(msg string) (*mcp.CallToolResult, any, error) {
 	return &mcp.CallToolResult{
 		IsError: true,
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 	}, nil, nil
 }
 
-func marshalPublicKey(raw any) (string, error) {
+func MarshalPublicKey(raw any) (string, error) {
 	der, err := x509.MarshalPKIXPublicKey(raw)
 	if err != nil {
 		return "", fmt.Errorf("unsupported key type %T: %w", raw, err)
@@ -41,7 +41,7 @@ func marshalPublicKey(raw any) (string, error) {
 	return buf.String(), nil
 }
 
-func decodeData(data, encoding string) ([]byte, error) {
+func DecodeData(data, encoding string) ([]byte, error) {
 	switch encoding {
 	case "hex":
 		return hex.DecodeString(data)
@@ -54,7 +54,7 @@ func decodeData(data, encoding string) ([]byte, error) {
 	}
 }
 
-func encodeData(b []byte, encoding string) (string, error) {
+func EncodeData(b []byte, encoding string) (string, error) {
 	switch encoding {
 	case "hex":
 		return hex.EncodeToString(b), nil
