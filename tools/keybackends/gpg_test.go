@@ -15,6 +15,60 @@ func skipIfNoGPG(t *testing.T) {
 	}
 }
 
+func skipIfNoGPGConnectAgent(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("gpg-connect-agent"); err != nil {
+		t.Skip("gpg-connect-agent not in PATH")
+	}
+}
+
+// setupProtectedGPGTestKey creates a temporary GNUPGHOME with a
+// passphrase-protected key and returns its fingerprint.
+func setupProtectedGPGTestKey(t *testing.T, passphrase string) string {
+	t.Helper()
+	skipIfNoGPG(t)
+
+	gnupgHome, err := os.MkdirTemp("/tmp", "gpgtest-protected")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	if err := os.Chmod(gnupgHome, 0o700); err != nil {
+		t.Fatalf("chmod gnupghome: %v", err)
+	}
+	t.Cleanup(func() {
+		exec.Command("gpgconf", "--homedir", gnupgHome, "--kill", "gpg-agent").Run() //nolint:errcheck
+		os.RemoveAll(gnupgHome)
+	})
+	t.Setenv("GNUPGHOME", gnupgHome)
+
+	batchFile := filepath.Join(gnupgHome, "keygen.batch")
+	batch := "Key-Type: RSA\nKey-Length: 2048\nSubkey-Type: RSA\nSubkey-Length: 2048\nName-Real: Protected Key\nName-Email: protected@example.com\nExpire-Date: 0\nPassphrase: " + passphrase + "\n%commit\n"
+	if err := os.WriteFile(batchFile, []byte(batch), 0o600); err != nil {
+		t.Fatalf("write batch file: %v", err)
+	}
+
+	cmd := exec.Command("gpg", "--batch", "--gen-key", batchFile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("gpg gen-key: %v: %s", err, out)
+	}
+
+	cmd = exec.Command("gpg", "--list-keys", "--with-colons")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("gpg list-keys: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, "fpr:") {
+			parts := strings.Split(line, ":")
+			if len(parts) >= 10 && parts[9] != "" {
+				return parts[9]
+			}
+		}
+	}
+	t.Fatal("could not find fingerprint in gpg output")
+	return ""
+}
+
 // setupGPGTestKey creates a temporary GNUPGHOME, generates a test key, and
 // returns the key fingerprint. Sets GNUPGHOME for the duration of the test.
 func setupGPGTestKey(t *testing.T) string {
@@ -296,5 +350,126 @@ func TestGPGAdapter_Discover(t *testing.T) {
 		if k.Ref == "" {
 			t.Error("expected non-empty Ref (fingerprint)")
 		}
+	}
+}
+
+// --- keygrip ---
+
+func TestGPGAdapter_Keygrip_ValidKey(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	grip, err := a.keygrip(fingerprint)
+	if err != nil {
+		t.Fatalf("keygrip: %v", err)
+	}
+	if len(grip) != 40 {
+		t.Errorf("expected 40-char keygrip, got %q (len %d)", grip, len(grip))
+	}
+}
+
+func TestGPGAdapter_Keygrip_UnknownRef(t *testing.T) {
+	setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	_, err := a.keygrip("DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF")
+	if err == nil {
+		t.Error("expected error for unknown key ref")
+	}
+}
+
+// --- keyInfo ---
+
+func TestGPGAdapter_KeyInfo_UnprotectedKey(t *testing.T) {
+	skipIfNoGPGConnectAgent(t)
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	grip, err := a.keygrip(fingerprint)
+	if err != nil {
+		t.Fatalf("keygrip: %v", err)
+	}
+
+	needsPassphrase, _, err := a.keyInfo(grip)
+	if err != nil {
+		t.Fatalf("keyInfo: %v", err)
+	}
+	if needsPassphrase {
+		t.Error("expected needsPassphrase=false for unprotected key")
+	}
+}
+
+func TestGPGAdapter_KeyInfo_ProtectedKey_NotCached(t *testing.T) {
+	skipIfNoGPGConnectAgent(t)
+	fingerprint := setupProtectedGPGTestKey(t, "hunter2")
+	a := &gpgAdapter{}
+
+	grip, err := a.keygrip(fingerprint)
+	if err != nil {
+		t.Fatalf("keygrip: %v", err)
+	}
+
+	needsPassphrase, isCached, err := a.keyInfo(grip)
+	if err != nil {
+		t.Fatalf("keyInfo: %v", err)
+	}
+	if !needsPassphrase {
+		t.Error("expected needsPassphrase=true for passphrase-protected key")
+	}
+	if isCached {
+		t.Error("expected isCached=false for freshly created key that has never been unlocked")
+	}
+}
+
+// --- preflightPassphrase ---
+
+func TestGPGAdapter_PreflightPassphrase_UnprotectedKey(t *testing.T) {
+	skipIfNoGPGConnectAgent(t)
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	if err := a.preflightPassphrase(fingerprint); err != nil {
+		t.Errorf("expected nil for unprotected key, got: %v", err)
+	}
+}
+
+func TestGPGAdapter_PreflightPassphrase_ProtectedKey_NotCached(t *testing.T) {
+	skipIfNoGPGConnectAgent(t)
+	fingerprint := setupProtectedGPGTestKey(t, "hunter2")
+	a := &gpgAdapter{}
+
+	err := a.preflightPassphrase(fingerprint)
+	if err == nil {
+		t.Error("expected error for passphrase-protected key with no cached passphrase")
+	}
+	if !strings.Contains(err.Error(), "passphrase") {
+		t.Errorf("expected error message to mention passphrase, got: %v", err)
+	}
+}
+
+func TestGPGAdapter_PreflightPassphrase_UnknownRef_BestEffort(t *testing.T) {
+	setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	// Unknown ref: keygrip lookup fails; best-effort should return nil.
+	err := a.preflightPassphrase("DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF")
+	if err != nil {
+		t.Errorf("expected nil for unknown ref (best-effort), got: %v", err)
+	}
+}
+
+// --- Sign blocked by preflight ---
+
+func TestGPGAdapter_Sign_BlockedByPassphraseCheck(t *testing.T) {
+	skipIfNoGPGConnectAgent(t)
+	fingerprint := setupProtectedGPGTestKey(t, "hunter2")
+	a := &gpgAdapter{}
+
+	_, err := a.Sign(fingerprint, []byte("hello"))
+	if err == nil {
+		t.Error("expected error when signing with a locked passphrase-protected key")
+	}
+	if !strings.Contains(err.Error(), "passphrase") {
+		t.Errorf("expected passphrase error from preflight, got: %v", err)
 	}
 }

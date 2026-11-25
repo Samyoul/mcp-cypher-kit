@@ -24,6 +24,9 @@ func newGPGAdapter() (*gpgAdapter, error) {
 }
 
 func (g *gpgAdapter) Sign(ref string, data []byte) ([]byte, error) {
+	if err := g.preflightPassphrase(ref); err != nil {
+		return nil, err
+	}
 	cmd := exec.Command("gpg",
 		"--batch", "--yes",
 		"--armor",
@@ -40,6 +43,64 @@ func (g *gpgAdapter) Sign(ref string, data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("gpg sign: %v: %s", err, stderr.String())
 	}
 	return out.Bytes(), nil
+}
+
+// preflightPassphrase checks whether the key identified by ref has a
+// passphrase that gpg-agent does not currently have cached. It is
+// best-effort: if the check cannot be completed (gpg-connect-agent
+// unavailable, key not found, etc.) it returns nil and lets the
+// subsequent GPG operation fail with its own error.
+func (g *gpgAdapter) preflightPassphrase(ref string) error {
+	grip, err := g.keygrip(ref)
+	if err != nil {
+		return nil // best-effort: proceed and let GPG fail naturally
+	}
+	needsPassphrase, isCached, err := g.keyInfo(grip)
+	if err != nil {
+		return nil // best-effort: proceed and let GPG fail naturally
+	}
+	if needsPassphrase && !isCached {
+		return fmt.Errorf("key %q has a passphrase and gpg-agent does not have it cached — unlock the key in a terminal first (e.g. gpg --sign /dev/null)", ref)
+	}
+	return nil
+}
+
+// keygrip returns the keygrip for the first secret key matching ref by
+// parsing the output of gpg --with-keygrip --list-secret-keys --with-colons.
+func (g *gpgAdapter) keygrip(ref string) (string, error) {
+	out, err := exec.Command("gpg", "--with-keygrip", "--list-secret-keys", "--with-colons", ref).Output()
+	if err != nil {
+		return "", fmt.Errorf("gpg list-secret-keys: %w", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		parts := strings.Split(line, ":")
+		if len(parts) >= 10 && parts[0] == "grp" && parts[9] != "" {
+			return parts[9], nil
+		}
+	}
+	return "", fmt.Errorf("keygrip not found for key %q", ref)
+}
+
+// keyInfo queries gpg-agent for the passphrase protection status of a key
+// identified by its keygrip. Returns (needsPassphrase, isCached, error).
+// The KEYINFO response fields are:
+//
+//	S KEYINFO <grip> <type> <serialno> <idstr> <cached> <protection> ...
+//
+// cached:     "1" = agent has passphrase cached, "-" = not cached
+// protection: "P" = key is passphrase-protected, "C" = no passphrase
+func (g *gpgAdapter) keyInfo(grip string) (needsPassphrase bool, isCached bool, err error) {
+	out, err := exec.Command("gpg-connect-agent", fmt.Sprintf("KEYINFO %s", grip), "/bye").Output()
+	if err != nil {
+		return false, false, fmt.Errorf("gpg-connect-agent: %w", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 8 && fields[0] == "S" && fields[1] == "KEYINFO" {
+			return fields[7] == "P", fields[6] == "1", nil
+		}
+	}
+	return false, false, fmt.Errorf("unexpected gpg-connect-agent output: %q", string(out))
 }
 
 func (g *gpgAdapter) Verify(_ string, data, sig []byte) (bool, error) {
