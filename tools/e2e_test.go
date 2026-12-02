@@ -1148,3 +1148,201 @@ func TestE2E_KeyExport_FileSign_FileVerify_Roundtrip_GPG(t *testing.T) {
 		t.Errorf("expected verified=true for GPG key_export roundtrip, got %v", out)
 	}
 }
+
+// --- sidecar ---
+
+// TestE2E_Sidecar_FileSign_CreatesSidecar verifies that file_sign with
+// sidecar=true writes a <path>.sig file and returns sidecar_path in its result.
+func TestE2E_Sidecar_FileSign_CreatesSidecar(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_SIDECAR_CREATE_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "sidecar creation test")
+	t.Cleanup(func() { os.Remove(path + ".sig") })
+
+	callTool(t, cs, "key_register", map[string]any{"name": "sc-create-key", "type": "env", "ref": "E2E_SIDECAR_CREATE_KEY"})
+
+	res := callTool(t, cs, "file_sign", map[string]any{
+		"path":     path,
+		"key_name": "sc-create-key",
+		"sidecar":  true,
+	})
+	if res.IsError {
+		t.Fatalf("file_sign sidecar error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["sidecar_path"] != path+".sig" {
+		t.Errorf("expected sidecar_path=%s, got %v", path+".sig", out["sidecar_path"])
+	}
+	if _, err := os.Stat(path + ".sig"); err != nil {
+		t.Errorf("expected .sig file to exist: %v", err)
+	}
+}
+
+// TestE2E_Sidecar_Roundtrip_Env exercises the full sign-with-sidecar /
+// verify-with-sidecar flow for an env key.
+func TestE2E_Sidecar_Roundtrip_Env(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_SIDECAR_RT_ENV_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "sidecar roundtrip env")
+	t.Cleanup(func() { os.Remove(path + ".sig") })
+
+	callTool(t, cs, "key_register", map[string]any{"name": "sc-rt-env-key", "type": "env", "ref": "E2E_SIDECAR_RT_ENV_KEY"})
+
+	signRes := callTool(t, cs, "file_sign", map[string]any{
+		"path":     path,
+		"key_name": "sc-rt-env-key",
+		"sidecar":  true,
+	})
+	if signRes.IsError {
+		t.Fatalf("file_sign error: %s", textOf(t, signRes))
+	}
+
+	verifyRes := callTool(t, cs, "file_verify", map[string]any{
+		"path":    path,
+		"sidecar": true,
+	})
+	if verifyRes.IsError {
+		t.Fatalf("file_verify sidecar error: %s", textOf(t, verifyRes))
+	}
+	out := unmarshalResult(t, verifyRes)
+	if out["verified"] != true {
+		t.Errorf("expected verified=true, got %v", out)
+	}
+}
+
+// TestE2E_Sidecar_Roundtrip_GPG exercises the same flow with a GPG key.
+func TestE2E_Sidecar_Roundtrip_GPG(t *testing.T) {
+	withTempRegistry(t)
+	fingerprint, _ := setupGPGE2EKey(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "sidecar roundtrip gpg")
+	t.Cleanup(func() { os.Remove(path + ".sig") })
+
+	callTool(t, cs, "key_register", map[string]any{"name": "sc-rt-gpg-key", "type": "gpg", "ref": fingerprint})
+
+	signRes := callTool(t, cs, "file_sign", map[string]any{
+		"path":     path,
+		"key_name": "sc-rt-gpg-key",
+		"sidecar":  true,
+	})
+	if signRes.IsError {
+		t.Fatalf("file_sign GPG sidecar error: %s", textOf(t, signRes))
+	}
+
+	verifyRes := callTool(t, cs, "file_verify", map[string]any{
+		"path":    path,
+		"sidecar": true,
+	})
+	if verifyRes.IsError {
+		t.Fatalf("file_verify GPG sidecar error: %s", textOf(t, verifyRes))
+	}
+	out := unmarshalResult(t, verifyRes)
+	if out["verified"] != true {
+		t.Errorf("expected verified=true for GPG sidecar roundtrip, got %v", out)
+	}
+}
+
+// TestE2E_Sidecar_FileVerify_MismatchedPath verifies that file_verify rejects
+// a sidecar whose file field does not match the path being verified.
+func TestE2E_Sidecar_FileVerify_MismatchedPath(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_SIDECAR_MISMATCH_KEY", privPEM)
+	cs := newTestServer(t)
+	pathA := writeTempFile(t, "file A")
+	pathB := writeTempFile(t, "file B")
+	t.Cleanup(func() { os.Remove(pathB + ".sig") })
+
+	callTool(t, cs, "key_register", map[string]any{"name": "sc-mismatch-key", "type": "env", "ref": "E2E_SIDECAR_MISMATCH_KEY"})
+
+	// Sign file A with sidecar (creates pathA.sig with file=pathA).
+	signRes := callTool(t, cs, "file_sign", map[string]any{
+		"path":     pathA,
+		"key_name": "sc-mismatch-key",
+		"sidecar":  true,
+	})
+	if signRes.IsError {
+		t.Fatalf("file_sign error: %s", textOf(t, signRes))
+	}
+	t.Cleanup(func() { os.Remove(pathA + ".sig") })
+
+	// Copy pathA.sig to pathB.sig so file_verify reads it for file B.
+	sidecarData, err := os.ReadFile(pathA + ".sig")
+	if err != nil {
+		t.Fatalf("read sidecar: %v", err)
+	}
+	if err := os.WriteFile(pathB+".sig", sidecarData, 0o600); err != nil {
+		t.Fatalf("write sidecar copy: %v", err)
+	}
+
+	// Verify file B using its sidecar -- should fail because sidecar.file=pathA.
+	verifyRes := callTool(t, cs, "file_verify", map[string]any{
+		"path":    pathB,
+		"sidecar": true,
+	})
+	if !verifyRes.IsError {
+		t.Error("expected error when sidecar file field does not match path")
+	}
+}
+
+// TestE2E_Sidecar_FileVerify_MissingSidecar verifies that file_verify with
+// sidecar=true returns an error when no .sig file exists.
+func TestE2E_Sidecar_FileVerify_MissingSidecar(t *testing.T) {
+	withTempRegistry(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "no sidecar here")
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":    path,
+		"sidecar": true,
+	})
+	if !res.IsError {
+		t.Error("expected error when sidecar file does not exist")
+	}
+}
+
+// TestE2E_Sidecar_TamperedFile verifies that a file tampered after signing
+// produces verified=false when verified via its sidecar.
+func TestE2E_Sidecar_TamperedFile(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_SIDECAR_TAMPER_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "original content")
+	t.Cleanup(func() { os.Remove(path + ".sig") })
+
+	callTool(t, cs, "key_register", map[string]any{"name": "sc-tamper-key", "type": "env", "ref": "E2E_SIDECAR_TAMPER_KEY"})
+
+	signRes := callTool(t, cs, "file_sign", map[string]any{
+		"path":     path,
+		"key_name": "sc-tamper-key",
+		"sidecar":  true,
+	})
+	if signRes.IsError {
+		t.Fatalf("file_sign error: %s", textOf(t, signRes))
+	}
+
+	// Tamper with the file after signing.
+	if err := os.WriteFile(path, []byte("tampered content"), 0o600); err != nil {
+		t.Fatalf("tamper file: %v", err)
+	}
+
+	verifyRes := callTool(t, cs, "file_verify", map[string]any{
+		"path":    path,
+		"sidecar": true,
+	})
+	if verifyRes.IsError {
+		t.Fatalf("unexpected error: %s", textOf(t, verifyRes))
+	}
+	out := unmarshalResult(t, verifyRes)
+	if out["verified"] != false {
+		t.Errorf("expected verified=false for tampered file, got %v", out)
+	}
+	if out["hash_match"] != false {
+		t.Errorf("expected hash_match=false for tampered file, got %v", out)
+	}
+}

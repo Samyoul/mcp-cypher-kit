@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/crypto"
 	"github.com/Samyoul/mcp-cypher-kit/tools/keybackends"
@@ -263,6 +264,7 @@ type fileSignArgs struct {
 	Path          string `json:"path"                     jsonschema:"path to the file to sign"`
 	KeyName       string `json:"key_name"                 jsonschema:"registered key name"`
 	HashAlgorithm string `json:"hash_algorithm,omitempty" jsonschema:"hash algorithm: sha256 (default), sha512, keccak256, blake2b256"`
+	Sidecar       bool   `json:"sidecar,omitempty"        jsonschema:"write a .sig sidecar file next to the signed file containing the hash, signature, and public key"`
 }
 
 func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs) (*mcp.CallToolResult, any, error) {
@@ -293,29 +295,78 @@ func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs
 		return toolhelp.ErrResult(err.Error())
 	}
 
-	return toolhelp.TextResult(map[string]any{
+	result := map[string]any{
 		"path":           args.Path,
 		"hash_algorithm": alg,
 		"hash":           hex.EncodeToString(digest),
 		"signature":      hex.EncodeToString(sig),
 		"key_type":       keyType,
-	})
+	}
+
+	if args.Sidecar {
+		pubkey, _, _, err := keys.ExportPublicKey(args.KeyName)
+		if err != nil {
+			return toolhelp.ErrResult(fmt.Sprintf("could not export public key for sidecar: %v", err))
+		}
+		sc := sidecarFile{
+			File:          args.Path,
+			HashAlgorithm: alg,
+			Hash:          hex.EncodeToString(digest),
+			Signature:     hex.EncodeToString(sig),
+			KeyType:       keyType,
+			KeyName:       args.KeyName,
+			SignedAt:      time.Now().UTC().Format(time.RFC3339),
+			PublicKey:     pubkey,
+		}
+		sp := sidecarPath(args.Path)
+		if err := writeSidecar(sp, sc); err != nil {
+			return toolhelp.ErrResult(err.Error())
+		}
+		result["sidecar_path"] = sp
+	}
+
+	return toolhelp.TextResult(result)
 }
 
 type fileVerifyArgs struct {
 	Path          string `json:"path"                       jsonschema:"path to the file to verify"`
-	PublicKeyPEM  string `json:"public_key_pem"             jsonschema:"PEM-encoded public key (PUBLIC KEY or RSA PUBLIC KEY block) or a PGP public key block (-----BEGIN PGP PUBLIC KEY BLOCK-----); format must match the signature type"`
-	Hash          string `json:"hash"                       jsonschema:"expected hex-encoded file hash from file_sign"`
-	Signature     string `json:"signature"                  jsonschema:"hex-encoded signature from file_sign"`
+	PublicKeyPEM  string `json:"public_key_pem,omitempty"   jsonschema:"PEM-encoded public key (PUBLIC KEY or RSA PUBLIC KEY block) or a PGP public key block (-----BEGIN PGP PUBLIC KEY BLOCK-----); required unless sidecar=true"`
+	Hash          string `json:"hash,omitempty"             jsonschema:"expected hex-encoded file hash from file_sign; required unless sidecar=true"`
+	Signature     string `json:"signature,omitempty"        jsonschema:"hex-encoded signature from file_sign; required unless sidecar=true"`
 	HashAlgorithm string `json:"hash_algorithm,omitempty"   jsonschema:"hash algorithm used when signing: sha256 (default), sha512, keccak256, blake2b256"`
+	Sidecar       bool   `json:"sidecar,omitempty"          jsonschema:"read hash, signature, and public key from the .sig sidecar file next to path instead of providing them explicitly"`
 }
 
 func handleFileVerify(_ context.Context, _ *mcp.CallToolRequest, args fileVerifyArgs) (*mcp.CallToolResult, any, error) {
 	if args.Path == "" {
 		return toolhelp.ErrResult("path is required")
 	}
+
+	if args.Sidecar {
+		sp := sidecarPath(args.Path)
+		sc, err := readSidecar(sp)
+		if err != nil {
+			return toolhelp.ErrResult(err.Error())
+		}
+		if sc.File != args.Path {
+			return toolhelp.ErrResult(fmt.Sprintf("sidecar file field %q does not match path %q", sc.File, args.Path))
+		}
+		args.PublicKeyPEM = sc.PublicKey
+		args.Hash = sc.Hash
+		args.Signature = sc.Signature
+		if args.HashAlgorithm == "" {
+			args.HashAlgorithm = sc.HashAlgorithm
+		}
+	}
+
 	if args.PublicKeyPEM == "" {
-		return toolhelp.ErrResult("public_key_pem is required")
+		return toolhelp.ErrResult("public_key_pem is required (or use sidecar=true)")
+	}
+	if args.Hash == "" {
+		return toolhelp.ErrResult("hash is required (or use sidecar=true)")
+	}
+	if args.Signature == "" {
+		return toolhelp.ErrResult("signature is required (or use sidecar=true)")
 	}
 
 	data, err := os.ReadFile(args.Path)
@@ -364,10 +415,10 @@ func handleFileVerify(_ context.Context, _ *mcp.CallToolRequest, args fileVerify
 func registerFileSig(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "file_sign",
-		Description: "Hash a file and sign the digest with a registered key in a single operation. Returns the hex-encoded hash and signature. Use file_verify to check the result. Hash algorithm defaults to sha256; also supports sha512, keccak256, and blake2b256.",
+		Description: "Hash a file and sign the digest with a registered key in a single operation. Returns the hex-encoded hash and signature. Set sidecar=true to also write a <path>.sig YAML file containing the hash, signature, and exported public key so file_verify can verify with no extra arguments. Hash algorithm defaults to sha256; also supports sha512, keccak256, and blake2b256.",
 	}, handleFileSign)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "file_verify",
-		Description: "Verify a file against a hash and signature produced by file_sign. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Accepts standard PEM public keys (RSA, ECDSA, Ed25519) or PGP public key blocks for OpenPGP signatures.",
+		Description: "Verify a file against a hash and signature produced by file_sign. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Set sidecar=true to read the hash, signature, and public key from the <path>.sig sidecar file instead of providing them explicitly. Accepts standard PEM public keys (RSA, ECDSA, Ed25519) or PGP public key blocks for OpenPGP signatures.",
 	}, handleFileVerify)
 }
