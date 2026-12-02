@@ -12,6 +12,7 @@ import (
 	"github.com/Samyoul/mcp-cypher-kit/tools/keybackends"
 	"github.com/Samyoul/mcp-cypher-kit/tools/keys"
 	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -330,11 +331,12 @@ func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs
 
 type fileVerifyArgs struct {
 	Path          string `json:"path"                       jsonschema:"path to the file to verify"`
-	PublicKeyPEM  string `json:"public_key_pem,omitempty"   jsonschema:"PEM-encoded public key (PUBLIC KEY or RSA PUBLIC KEY block) or a PGP public key block (-----BEGIN PGP PUBLIC KEY BLOCK-----); required unless sidecar=true"`
-	Hash          string `json:"hash,omitempty"             jsonschema:"expected hex-encoded file hash from file_sign; required unless sidecar=true"`
-	Signature     string `json:"signature,omitempty"        jsonschema:"hex-encoded signature from file_sign; required unless sidecar=true"`
+	PublicKeyPEM  string `json:"public_key_pem,omitempty"   jsonschema:"PEM-encoded public key (PUBLIC KEY or RSA PUBLIC KEY block) or a PGP public key block (-----BEGIN PGP PUBLIC KEY BLOCK-----); required unless sidecar=true or sidecar_path is set"`
+	Hash          string `json:"hash,omitempty"             jsonschema:"expected hex-encoded file hash from file_sign; required unless sidecar=true or sidecar_path is set"`
+	Signature     string `json:"signature,omitempty"        jsonschema:"hex-encoded signature from file_sign; required unless sidecar=true or sidecar_path is set"`
 	HashAlgorithm string `json:"hash_algorithm,omitempty"   jsonschema:"hash algorithm used when signing: sha256 (default), sha512, keccak256, blake2b256"`
 	Sidecar       bool   `json:"sidecar,omitempty"          jsonschema:"read hash, signature, and public key from the .sig sidecar file next to path instead of providing them explicitly"`
+	SidecarPath   string `json:"sidecar_path,omitempty"     jsonschema:"explicit path to the sidecar file; use instead of sidecar=true when the sidecar has been renamed or stored elsewhere"`
 }
 
 func handleFileVerify(_ context.Context, _ *mcp.CallToolRequest, args fileVerifyArgs) (*mcp.CallToolResult, any, error) {
@@ -342,8 +344,11 @@ func handleFileVerify(_ context.Context, _ *mcp.CallToolRequest, args fileVerify
 		return toolhelp.ErrResult("path is required")
 	}
 
-	if args.Sidecar {
-		sp := sidecarPath(args.Path)
+	if args.Sidecar || args.SidecarPath != "" {
+		sp := args.SidecarPath
+		if sp == "" {
+			sp = sidecarPath(args.Path)
+		}
 		sc, err := readSidecar(sp)
 		if err != nil {
 			return toolhelp.ErrResult(err.Error())
@@ -419,6 +424,6 @@ func registerFileSig(s *mcp.Server) {
 	}, handleFileSign)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "file_verify",
-		Description: "Verify a file against a hash and signature produced by file_sign. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Set sidecar=true to read the hash, signature, and public key from the <path>.sig sidecar file instead of providing them explicitly. Accepts standard PEM public keys (RSA, ECDSA, Ed25519) or PGP public key blocks for OpenPGP signatures.",
+		Description: "Verify a file against a hash and signature produced by file_sign. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Set sidecar=true to read the hash, signature, and public key from the <path>.sig sidecar file instead of providing them explicitly; or set sidecar_path to an explicit sidecar file path (useful when the sidecar has been renamed or stored in a different location). Accepts standard PEM public keys (RSA, ECDSA, Ed25519) or PGP public key blocks for OpenPGP signatures.",
 	}, handleFileVerify)
 }
