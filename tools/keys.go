@@ -265,7 +265,7 @@ type fileSignArgs struct {
 	Path          string `json:"path"                     jsonschema:"path to the file to sign"`
 	KeyName       string `json:"key_name"                 jsonschema:"registered key name"`
 	HashAlgorithm string `json:"hash_algorithm,omitempty" jsonschema:"hash algorithm: sha256 (default), sha512, keccak256, blake2b256"`
-	Sidecar       bool   `json:"sidecar,omitempty"        jsonschema:"write a .sig sidecar file next to the signed file containing the hash, signature, and public key"`
+	Sidecar       bool   `json:"sidecar,omitempty"        jsonschema:"write a .sig.yaml sidecar file next to the signed file containing the hash, signature, and public key"`
 }
 
 func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs) (*mcp.CallToolResult, any, error) {
@@ -335,7 +335,7 @@ type fileVerifyArgs struct {
 	Hash          string `json:"hash,omitempty"             jsonschema:"expected hex-encoded file hash from file_sign; required unless sidecar=true or sidecar_path is set"`
 	Signature     string `json:"signature,omitempty"        jsonschema:"hex-encoded signature from file_sign; required unless sidecar=true or sidecar_path is set"`
 	HashAlgorithm string `json:"hash_algorithm,omitempty"   jsonschema:"hash algorithm used when signing: sha256 (default), sha512, keccak256, blake2b256"`
-	Sidecar       bool   `json:"sidecar,omitempty"          jsonschema:"read hash, signature, and public key from the .sig sidecar file next to path instead of providing them explicitly"`
+	Sidecar       bool   `json:"sidecar,omitempty"          jsonschema:"read hash, signature, and public key from the .sig.yaml sidecar file next to path instead of providing them explicitly"`
 	SidecarPath   string `json:"sidecar_path,omitempty"     jsonschema:"explicit path to the sidecar file; use instead of sidecar=true when the sidecar has been renamed or stored elsewhere"`
 }
 
@@ -420,10 +420,10 @@ func handleFileVerify(_ context.Context, _ *mcp.CallToolRequest, args fileVerify
 func registerFileSig(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "file_sign",
-		Description: "Hash a file and sign the digest with a registered key in a single operation. Returns the hex-encoded hash and signature. Set sidecar=true to also write a <path>.sig YAML file containing the hash, signature, and exported public key so file_verify can verify with no extra arguments. Hash algorithm defaults to sha256; also supports sha512, keccak256, and blake2b256.",
+		Description: "Hash a file and sign the digest with a registered key in a single operation. Returns the hex-encoded hash and signature. Set sidecar=true to also write a <path>.sig.yaml file containing the hash, signature, and exported public key so file_verify can verify with no extra arguments. Hash algorithm defaults to sha256; also supports sha512, keccak256, and blake2b256.",
 	}, handleFileSign)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "file_verify",
-		Description: "Verify a file against a hash and signature produced by file_sign. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Set sidecar=true to read the hash, signature, and public key from the <path>.sig sidecar file instead of providing them explicitly; or set sidecar_path to an explicit sidecar file path (useful when the sidecar has been renamed or stored in a different location). Accepts standard PEM public keys (RSA, ECDSA, Ed25519) or PGP public key blocks for OpenPGP signatures.",
+		Description: "Verify a file against a hash and signature produced by file_sign. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Set sidecar=true to read the hash, signature, and public key from the <path>.sig.yaml sidecar file instead of providing them explicitly; or set sidecar_path to an explicit sidecar file path (useful when the sidecar has been renamed or stored in a different location). Accepts standard PEM public keys (RSA, ECDSA, Ed25519) or PGP public key blocks for OpenPGP signatures.",
 	}, handleFileVerify)
 }

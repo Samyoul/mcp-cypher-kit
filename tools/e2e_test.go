@@ -1152,14 +1152,14 @@ func TestE2E_KeyExport_FileSign_FileVerify_Roundtrip_GPG(t *testing.T) {
 // --- sidecar ---
 
 // TestE2E_Sidecar_FileSign_CreatesSidecar verifies that file_sign with
-// sidecar=true writes a <path>.sig file and returns sidecar_path in its result.
+// sidecar=true writes a <path>.sig.yaml file and returns sidecar_path in its result.
 func TestE2E_Sidecar_FileSign_CreatesSidecar(t *testing.T) {
 	withTempRegistry(t)
 	privPEM, _ := pemKeyPair(t)
 	t.Setenv("E2E_SIDECAR_CREATE_KEY", privPEM)
 	cs := newTestServer(t)
 	path := writeTempFile(t, "sidecar creation test")
-	t.Cleanup(func() { os.Remove(path + ".sig") })
+	t.Cleanup(func() { os.Remove(path + ".sig.yaml") })
 
 	callTool(t, cs, "key_register", map[string]any{"name": "sc-create-key", "type": "env", "ref": "E2E_SIDECAR_CREATE_KEY"})
 
@@ -1172,11 +1172,11 @@ func TestE2E_Sidecar_FileSign_CreatesSidecar(t *testing.T) {
 		t.Fatalf("file_sign sidecar error: %s", textOf(t, res))
 	}
 	out := unmarshalResult(t, res)
-	if out["sidecar_path"] != path+".sig" {
-		t.Errorf("expected sidecar_path=%s, got %v", path+".sig", out["sidecar_path"])
+	if out["sidecar_path"] != path+".sig.yaml" {
+		t.Errorf("expected sidecar_path=%s, got %v", path+".sig.yaml", out["sidecar_path"])
 	}
-	if _, err := os.Stat(path + ".sig"); err != nil {
-		t.Errorf("expected .sig file to exist: %v", err)
+	if _, err := os.Stat(path + ".sig.yaml"); err != nil {
+		t.Errorf("expected .sig.yaml file to exist: %v", err)
 	}
 }
 
@@ -1188,7 +1188,7 @@ func TestE2E_Sidecar_Roundtrip_Env(t *testing.T) {
 	t.Setenv("E2E_SIDECAR_RT_ENV_KEY", privPEM)
 	cs := newTestServer(t)
 	path := writeTempFile(t, "sidecar roundtrip env")
-	t.Cleanup(func() { os.Remove(path + ".sig") })
+	t.Cleanup(func() { os.Remove(path + ".sig.yaml") })
 
 	callTool(t, cs, "key_register", map[string]any{"name": "sc-rt-env-key", "type": "env", "ref": "E2E_SIDECAR_RT_ENV_KEY"})
 
@@ -1220,7 +1220,7 @@ func TestE2E_Sidecar_Roundtrip_GPG(t *testing.T) {
 	fingerprint, _ := setupGPGE2EKey(t)
 	cs := newTestServer(t)
 	path := writeTempFile(t, "sidecar roundtrip gpg")
-	t.Cleanup(func() { os.Remove(path + ".sig") })
+	t.Cleanup(func() { os.Remove(path + ".sig.yaml") })
 
 	callTool(t, cs, "key_register", map[string]any{"name": "sc-rt-gpg-key", "type": "gpg", "ref": fingerprint})
 
@@ -1255,11 +1255,11 @@ func TestE2E_Sidecar_FileVerify_MismatchedPath(t *testing.T) {
 	cs := newTestServer(t)
 	pathA := writeTempFile(t, "file A")
 	pathB := writeTempFile(t, "file B")
-	t.Cleanup(func() { os.Remove(pathB + ".sig") })
+	t.Cleanup(func() { os.Remove(pathB + ".sig.yaml") })
 
 	callTool(t, cs, "key_register", map[string]any{"name": "sc-mismatch-key", "type": "env", "ref": "E2E_SIDECAR_MISMATCH_KEY"})
 
-	// Sign file A with sidecar (creates pathA.sig with file=pathA).
+	// Sign file A with sidecar (creates pathA.sig.yaml with file=pathA).
 	signRes := callTool(t, cs, "file_sign", map[string]any{
 		"path":     pathA,
 		"key_name": "sc-mismatch-key",
@@ -1268,14 +1268,14 @@ func TestE2E_Sidecar_FileVerify_MismatchedPath(t *testing.T) {
 	if signRes.IsError {
 		t.Fatalf("file_sign error: %s", textOf(t, signRes))
 	}
-	t.Cleanup(func() { os.Remove(pathA + ".sig") })
+	t.Cleanup(func() { os.Remove(pathA + ".sig.yaml") })
 
-	// Copy pathA.sig to pathB.sig so file_verify reads it for file B.
-	sidecarData, err := os.ReadFile(pathA + ".sig")
+	// Copy pathA.sig.yaml to pathB.sig.yaml so file_verify reads it for file B.
+	sidecarData, err := os.ReadFile(pathA + ".sig.yaml")
 	if err != nil {
 		t.Fatalf("read sidecar: %v", err)
 	}
-	if err := os.WriteFile(pathB+".sig", sidecarData, 0o600); err != nil {
+	if err := os.WriteFile(pathB+".sig.yaml", sidecarData, 0o600); err != nil {
 		t.Fatalf("write sidecar copy: %v", err)
 	}
 
@@ -1290,7 +1290,7 @@ func TestE2E_Sidecar_FileVerify_MismatchedPath(t *testing.T) {
 }
 
 // TestE2E_Sidecar_FileVerify_MissingSidecar verifies that file_verify with
-// sidecar=true returns an error when no .sig file exists.
+// sidecar=true returns an error when no .sig.yaml file exists.
 func TestE2E_Sidecar_FileVerify_MissingSidecar(t *testing.T) {
 	withTempRegistry(t)
 	cs := newTestServer(t)
@@ -1313,7 +1313,7 @@ func TestE2E_Sidecar_TamperedFile(t *testing.T) {
 	t.Setenv("E2E_SIDECAR_TAMPER_KEY", privPEM)
 	cs := newTestServer(t)
 	path := writeTempFile(t, "original content")
-	t.Cleanup(func() { os.Remove(path + ".sig") })
+	t.Cleanup(func() { os.Remove(path + ".sig.yaml") })
 
 	callTool(t, cs, "key_register", map[string]any{"name": "sc-tamper-key", "type": "env", "ref": "E2E_SIDECAR_TAMPER_KEY"})
 

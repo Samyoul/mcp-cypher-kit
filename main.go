@@ -15,7 +15,7 @@ import (
 // version is set at build time via:
 //
 //	go build -ldflags "-X main.version=1.2.3" .
-var version = "dev"
+var version = "1.0.0"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")

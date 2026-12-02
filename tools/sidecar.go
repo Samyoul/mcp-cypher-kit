@@ -8,7 +8,7 @@ import (
 )
 
 // sidecarFile is the canonical signature sidecar format written by file_sign
-// and read by file_verify. The file lives next to the signed file at <path>.sig.
+// and read by file_verify. The file lives next to the signed file at <path>.sig.yaml.
 type sidecarFile struct {
 	File          string `yaml:"file"`
 	HashAlgorithm string `yaml:"hash_algorithm"`
@@ -20,9 +20,9 @@ type sidecarFile struct {
 	PublicKey     string `yaml:"public_key"`
 }
 
-// sidecarPath returns the conventional sidecar path for a given file: <path>.sig.
+// sidecarPath returns the conventional sidecar path for a given file: <path>.sig.yaml.
 func sidecarPath(filePath string) string {
-	return filePath + ".sig"
+	return filePath + ".sig.yaml"
 }
 
 func writeSidecar(path string, s sidecarFile) error {
