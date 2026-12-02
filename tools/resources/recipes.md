@@ -403,6 +403,39 @@ Returns the modified image as `data` (base64).
 
 ---
 
+## File signing
+
+Sign a file and get back its hash and signature in one call.
+
+**Sign a file**
+
+```json
+{ "path": "/path/to/artifact.tar.gz", "key_name": "release-key" }
+```
+
+Returns `hash`, `signature` (both hex), `hash_algorithm`, and `key_type`. Store the hash and signature alongside the artifact for later verification.
+
+**Sign with a specific algorithm**
+
+```json
+{ "path": "/path/to/artifact.tar.gz", "key_name": "release-key", "hash_algorithm": "sha512" }
+```
+
+**Verify a file**
+
+```json
+{
+  "path": "/path/to/artifact.tar.gz",
+  "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----",
+  "hash": "<hex from file_sign>",
+  "signature": "<hex from file_sign>"
+}
+```
+
+`public_key_pem` is the public half of the signing key (PEM-encoded `PUBLIC KEY` or `RSA PUBLIC KEY` block). The verifier does not need a key registry entry. Returns `hash_match`, `signature_valid`, and `verified` (true only when both pass). `hash_match: false` means the file has been modified; `signature_valid: false` with `hash_match: true` means a key mismatch.
+
+---
+
 ## Multi-tool workflows
 
 ### Verify a key rotation
@@ -483,19 +516,20 @@ Embed a recipient-specific string before distributing. If the image leaks, extra
    ```json
    { "name": "release-key", "type": "gpg", "ref": "<fingerprint>" }
    ```
-3. Hash the artifact (`hash`):
+3. Sign the artifact in one call (`file_sign`):
    ```json
-   { "data": "<artifact content or base64>", "algorithms": ["sha256"] }
+   { "path": "/path/to/artifact.tar.gz", "key_name": "release-key" }
    ```
-4. Sign the hash (`key_sign`):
-   ```json
-   { "key_name": "release-key", "data": "<sha256 hex>", "encoding": "hex" }
-   ```
+   Returns `hash` and `signature` (both hex). Distribute these alongside the artifact, together with the PEM public key.
 
 **On the verifying machine:**
-1. Register the same key by fingerprint (`key_register`)
-2. Reproduce the hash (`hash`)
-3. Verify (`key_verify`):
+1. Verify (`file_verify`):
    ```json
-   { "key_name": "release-key", "data": "<sha256 hex>", "encoding": "hex", "signature": "<hex from key_sign>" }
+   {
+     "path": "/path/to/artifact.tar.gz",
+     "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----",
+     "hash": "<hex from file_sign>",
+     "signature": "<hex from file_sign>"
+   }
    ```
+   No key registration needed on the verifier side.

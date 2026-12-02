@@ -13,6 +13,7 @@ func Register(s *mcp.Server) {
 	registerKeyRegistry(s)
 	registerKeyOps(s)
 	registerKeyDiscover(s)
+	registerFileSig(s)
 	registerSanitise(s)
 	registerStego(s)
 	registerResources(s)

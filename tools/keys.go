@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"os"
 
+	"github.com/Samyoul/mcp-cypher-kit/tools/crypto"
+	"github.com/Samyoul/mcp-cypher-kit/tools/keybackends"
 	"github.com/Samyoul/mcp-cypher-kit/tools/keys"
 	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -227,4 +230,114 @@ func registerKeyDiscover(s *mcp.Server) {
 		Name:        "key_discover",
 		Description: "Discover available cryptographic keys from local sources (gpg keyring, ssh-agent, macOS Keychain). Sources that are unavailable are reported in the skipped field.",
 	}, handleKeyDiscover)
+}
+
+// --- file_sign / file_verify ---
+
+type fileSignArgs struct {
+	Path          string `json:"path"                     jsonschema:"path to the file to sign"`
+	KeyName       string `json:"key_name"                 jsonschema:"registered key name"`
+	HashAlgorithm string `json:"hash_algorithm,omitempty" jsonschema:"hash algorithm: sha256 (default), sha512, keccak256, blake2b256"`
+}
+
+func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs) (*mcp.CallToolResult, any, error) {
+	if args.Path == "" {
+		return toolhelp.ErrResult("path is required")
+	}
+	if args.KeyName == "" {
+		return toolhelp.ErrResult("key_name is required")
+	}
+
+	data, err := os.ReadFile(args.Path)
+	if err != nil {
+		return toolhelp.ErrResult(fmt.Sprintf("could not read file: %v", err))
+	}
+
+	alg := args.HashAlgorithm
+	if alg == "" {
+		alg = "sha256"
+	}
+
+	digest, err := crypto.HashData(data, alg)
+	if err != nil {
+		return toolhelp.ErrResult(err.Error())
+	}
+
+	sig, keyType, err := keys.Sign(args.KeyName, digest)
+	if err != nil {
+		return toolhelp.ErrResult(err.Error())
+	}
+
+	return toolhelp.TextResult(map[string]any{
+		"path":           args.Path,
+		"hash_algorithm": alg,
+		"hash":           hex.EncodeToString(digest),
+		"signature":      hex.EncodeToString(sig),
+		"key_type":       keyType,
+	})
+}
+
+type fileVerifyArgs struct {
+	Path          string `json:"path"                       jsonschema:"path to the file to verify"`
+	PublicKeyPEM  string `json:"public_key_pem"             jsonschema:"PEM-encoded public key of the signer (PUBLIC KEY or RSA PUBLIC KEY block); supports RSA, ECDSA, Ed25519"`
+	Hash          string `json:"hash"                       jsonschema:"expected hex-encoded file hash from file_sign"`
+	Signature     string `json:"signature"                  jsonschema:"hex-encoded signature from file_sign"`
+	HashAlgorithm string `json:"hash_algorithm,omitempty"   jsonschema:"hash algorithm used when signing: sha256 (default), sha512, keccak256, blake2b256"`
+}
+
+func handleFileVerify(_ context.Context, _ *mcp.CallToolRequest, args fileVerifyArgs) (*mcp.CallToolResult, any, error) {
+	if args.Path == "" {
+		return toolhelp.ErrResult("path is required")
+	}
+	if args.PublicKeyPEM == "" {
+		return toolhelp.ErrResult("public_key_pem is required")
+	}
+
+	data, err := os.ReadFile(args.Path)
+	if err != nil {
+		return toolhelp.ErrResult(fmt.Sprintf("could not read file: %v", err))
+	}
+
+	alg := args.HashAlgorithm
+	if alg == "" {
+		alg = "sha256"
+	}
+
+	digest, err := crypto.HashData(data, alg)
+	if err != nil {
+		return toolhelp.ErrResult(err.Error())
+	}
+
+	computedHash := hex.EncodeToString(digest)
+	hashMatch := computedHash == args.Hash
+
+	sig, err := hex.DecodeString(args.Signature)
+	if err != nil {
+		return toolhelp.ErrResult(fmt.Sprintf("invalid signature hex: %v", err))
+	}
+
+	sigOK, err := keybackends.VerifyWithPEM(args.PublicKeyPEM, digest, sig)
+	if err != nil {
+		return toolhelp.ErrResult(err.Error())
+	}
+
+	return toolhelp.TextResult(map[string]any{
+		"path":            args.Path,
+		"hash_algorithm":  alg,
+		"computed_hash":   computedHash,
+		"hash_match":      hashMatch,
+		"signature_valid": sigOK,
+		"verified":        hashMatch && sigOK,
+	})
+}
+
+func registerFileSig(s *mcp.Server) {
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "file_sign",
+		Description: "Hash a file and sign the digest with a registered key in a single operation. Returns the hex-encoded hash and signature. Use file_verify to check the result. Hash algorithm defaults to sha256; also supports sha512, keccak256, and blake2b256.",
+	}, handleFileSign)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "file_verify",
+		Description: "Verify a file against a hash and signature produced by file_sign using a PEM-encoded public key. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Supports RSA, ECDSA, and Ed25519 public keys.",
+	}, handleFileVerify)
 }

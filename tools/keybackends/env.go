@@ -124,6 +124,42 @@ func (e *envAdapter) Verify(ref string, data, sig []byte) (bool, error) {
 	}
 }
 
+// VerifyWithPEM verifies sig over data using a PEM-encoded public key.
+// Supports RSA (PKCS1v15 SHA-256), ECDSA (ASN.1 SHA-256), and Ed25519.
+func VerifyWithPEM(pemKey string, data, sig []byte) (bool, error) {
+	block, _ := pem.Decode([]byte(pemKey))
+	if block == nil {
+		return false, errors.New("invalid PEM block")
+	}
+	var (
+		pub crypto.PublicKey
+		err error
+	)
+	switch block.Type {
+	case "PUBLIC KEY":
+		pub, err = x509.ParsePKIXPublicKey(block.Bytes)
+	case "RSA PUBLIC KEY":
+		pub, err = x509.ParsePKCS1PublicKey(block.Bytes)
+	default:
+		return false, fmt.Errorf("unsupported PEM type %q; expected PUBLIC KEY or RSA PUBLIC KEY", block.Type)
+	}
+	if err != nil {
+		return false, fmt.Errorf("could not parse public key: %w", err)
+	}
+	switch k := pub.(type) {
+	case *ecdsa.PublicKey:
+		digest := sha256.Sum256(data)
+		return ecdsa.VerifyASN1(k, digest[:], sig), nil
+	case *rsa.PublicKey:
+		digest := sha256.Sum256(data)
+		return rsa.VerifyPKCS1v15(k, crypto.SHA256, digest[:], sig) == nil, nil
+	case ed25519.PublicKey:
+		return ed25519.Verify(k, data, sig), nil
+	default:
+		return false, fmt.Errorf("unsupported public key type %T", pub)
+	}
+}
+
 func (e *envAdapter) Encrypt(ref string, plaintext []byte) ([]byte, error) {
 	pub, err := e.loadPublicKey(ref)
 	if err != nil {
