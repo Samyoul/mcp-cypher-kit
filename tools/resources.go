@@ -18,21 +18,6 @@ func SetVersion(v string) { serverVersion = v }
 
 func registerResources(s *mcp.Server) {
 	s.AddResource(&mcp.Resource{
-		URI:         "cypher-kit://version",
-		MIMEType:    "text/plain",
-		Name:        "Version",
-		Description: "The mcp-cypher-kit server version.",
-	}, func(_ context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return &mcp.ReadResourceResult{
-			Contents: []*mcp.ResourceContents{{
-				URI:      "cypher-kit://version",
-				MIMEType: "text/plain",
-				Text:     serverVersion,
-			}},
-		}, nil
-	})
-
-	s.AddResource(&mcp.Resource{
 		URI:         "cypher-kit://recipes",
 		MIMEType:    "text/markdown",
 		Name:        "Recipes",
