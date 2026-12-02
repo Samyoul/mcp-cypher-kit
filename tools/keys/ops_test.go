@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"strings"
 	"testing"
 )
 
@@ -123,6 +124,46 @@ func TestKeySign_KeyNotFound(t *testing.T) {
 	_, _, err := Sign("nonexistent", []byte("data"))
 	if err == nil {
 		t.Error("expected error for missing key")
+	}
+}
+
+// --- ExportPublicKey ---
+
+func TestExportPublicKey_Valid_Env(t *testing.T) {
+	withTempRegistry(t)
+	mustRegisterEnvKey(t, "my-key", "MY_ECDSA_KEY", pemECDSAPrivateKey(t))
+
+	pubkey, format, keyType, err := ExportPublicKey("my-key")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if format != "pem" {
+		t.Errorf("expected format=pem, got %q", format)
+	}
+	if keyType != "env" {
+		t.Errorf("expected key_type=env, got %q", keyType)
+	}
+	if !strings.HasPrefix(pubkey, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PUBLIC KEY PEM, got: %.60s", pubkey)
+	}
+}
+
+func TestExportPublicKey_KeyNotFound(t *testing.T) {
+	withTempRegistry(t)
+
+	_, _, _, err := ExportPublicKey("nonexistent")
+	if err == nil {
+		t.Error("expected error for missing key")
+	}
+}
+
+func TestExportPublicKey_UnsupportedType_Keychain(t *testing.T) {
+	withTempRegistry(t)
+	mustRegister(t, "kc-key", "keychain", "My Key", "")
+
+	_, _, _, err := ExportPublicKey("kc-key")
+	if err == nil {
+		t.Error("expected error for keychain key (export not supported)")
 	}
 }
 

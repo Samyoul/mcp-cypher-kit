@@ -328,6 +328,17 @@ func gpgConfDefaultKey() string {
 	return ""
 }
 
+func (g *gpgAdapter) ExportPublicKey(ref string) (string, string, error) {
+	out, err := exec.Command("gpg", "--armor", "--export", ref).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("gpg export: %w", err)
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return "", "", fmt.Errorf("no public key found for ref %q", ref)
+	}
+	return string(out), "pgp", nil
+}
+
 func (g *gpgAdapter) Decrypt(_ string, ciphertext []byte) ([]byte, error) {
 	cmd := exec.Command("gpg",
 		"--batch", "--yes",

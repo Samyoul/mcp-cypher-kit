@@ -160,6 +160,19 @@ func VerifyWithPEM(pemKey string, data, sig []byte) (bool, error) {
 	}
 }
 
+func (e *envAdapter) ExportPublicKey(ref string) (string, string, error) {
+	pub, err := e.loadPublicKey(ref)
+	if err != nil {
+		return "", "", err
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return "", "", fmt.Errorf("could not marshal public key: %w", err)
+	}
+	block := &pem.Block{Type: "PUBLIC KEY", Bytes: der}
+	return string(pem.EncodeToMemory(block)), "pem", nil
+}
+
 func (e *envAdapter) Encrypt(ref string, plaintext []byte) ([]byte, error) {
 	pub, err := e.loadPublicKey(ref)
 	if err != nil {

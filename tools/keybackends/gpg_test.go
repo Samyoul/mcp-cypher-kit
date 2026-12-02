@@ -380,6 +380,58 @@ func TestGPGAdapter_Annotate_AllAnnotations(t *testing.T) {
 	}
 }
 
+// --- ExportPublicKey ---
+
+func TestGPGAdapter_ExportPublicKey_Valid(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	pubkey, format, err := a.ExportPublicKey(fingerprint)
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+	if format != "pgp" {
+		t.Errorf("expected format=pgp, got %q", format)
+	}
+	if !strings.HasPrefix(pubkey, "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
+		t.Errorf("expected PGP public key block, got: %.60s...", pubkey)
+	}
+}
+
+func TestGPGAdapter_ExportPublicKey_UnknownRef(t *testing.T) {
+	setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	_, _, err := a.ExportPublicKey("DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF")
+	if err == nil {
+		t.Error("expected error for unknown key ref")
+	}
+}
+
+func TestGPGAdapter_ExportPublicKey_Roundtrip(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	data := []byte("hello world")
+	sig, err := a.Sign(fingerprint, data)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+
+	pubkey, _, err := a.ExportPublicKey(fingerprint)
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+
+	ok, err := VerifyWithOpenPGP(pubkey, data, sig)
+	if err != nil {
+		t.Fatalf("VerifyWithOpenPGP: %v", err)
+	}
+	if !ok {
+		t.Error("expected verification to succeed using exported public key")
+	}
+}
+
 func TestGPGAdapter_Discover(t *testing.T) {
 	setupGPGTestKey(t)
 	a := &gpgAdapter{}

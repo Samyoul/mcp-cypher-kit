@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"strings"
 	"testing"
 )
 
@@ -221,6 +222,89 @@ func TestVerifyWithPEM_UnsupportedPEMType(t *testing.T) {
 	_, err := VerifyWithPEM(string(block), []byte("data"), []byte("sig"))
 	if err == nil {
 		t.Error("expected error for unsupported PEM type")
+	}
+}
+
+// --- ExportPublicKey ---
+
+func TestEnvAdapter_ExportPublicKey_ECDSA(t *testing.T) {
+	t.Setenv("TEST_KEY", pemECDSAPrivateKey(t))
+	b := &envAdapter{}
+
+	pubkey, format, err := b.ExportPublicKey("TEST_KEY")
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+	if format != "pem" {
+		t.Errorf("expected format=pem, got %q", format)
+	}
+	if !strings.HasPrefix(pubkey, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PUBLIC KEY PEM, got: %.60s", pubkey)
+	}
+}
+
+func TestEnvAdapter_ExportPublicKey_RSA(t *testing.T) {
+	t.Setenv("TEST_KEY", pemRSAPrivateKey(t))
+	b := &envAdapter{}
+
+	pubkey, format, err := b.ExportPublicKey("TEST_KEY")
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+	if format != "pem" {
+		t.Errorf("expected format=pem, got %q", format)
+	}
+	if !strings.HasPrefix(pubkey, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PUBLIC KEY PEM, got: %.60s", pubkey)
+	}
+}
+
+func TestEnvAdapter_ExportPublicKey_Ed25519(t *testing.T) {
+	t.Setenv("TEST_KEY", pemEd25519PrivateKey(t))
+	b := &envAdapter{}
+
+	pubkey, format, err := b.ExportPublicKey("TEST_KEY")
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+	if format != "pem" {
+		t.Errorf("expected format=pem, got %q", format)
+	}
+	if !strings.HasPrefix(pubkey, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PUBLIC KEY PEM, got: %.60s", pubkey)
+	}
+}
+
+func TestEnvAdapter_ExportPublicKey_EnvNotSet(t *testing.T) {
+	b := &envAdapter{}
+	_, _, err := b.ExportPublicKey("NONEXISTENT_VAR_XYZ")
+	if err == nil {
+		t.Error("expected error for unset env var")
+	}
+}
+
+func TestEnvAdapter_ExportPublicKey_Roundtrip(t *testing.T) {
+	privPEM, _ := pemECDSAPublicKey(t)
+	t.Setenv("TEST_KEY", privPEM)
+	b := &envAdapter{}
+
+	data := []byte("hello world")
+	sig, err := b.Sign("TEST_KEY", data)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+
+	pubkey, _, err := b.ExportPublicKey("TEST_KEY")
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+
+	ok, err := VerifyWithPEM(pubkey, data, sig)
+	if err != nil {
+		t.Fatalf("VerifyWithPEM: %v", err)
+	}
+	if !ok {
+		t.Error("expected verification to succeed using exported public key")
 	}
 }
 

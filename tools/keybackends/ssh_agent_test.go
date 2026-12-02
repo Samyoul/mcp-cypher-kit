@@ -5,8 +5,11 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh/agent"
@@ -224,5 +227,106 @@ func TestSSHAgentAdapter_Discover_FallbackToFingerprint(t *testing.T) {
 	}
 	if len(keys[0].Ref) < 7 || keys[0].Ref[:7] != "SHA256:" {
 		t.Errorf("expected SHA256 fingerprint ref, got %q", keys[0].Ref)
+	}
+}
+
+// --- ExportPublicKey ---
+
+func TestSSHAgentAdapter_ExportPublicKey_Ed25519(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	kr := agent.NewKeyring()
+	if err := kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "my-ed25519"}); err != nil {
+		t.Fatalf("add key: %v", err)
+	}
+
+	b := newInMemoryAgentBackend(kr)
+	pubkey, format, err := b.ExportPublicKey("my-ed25519")
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+	if format != "pem" {
+		t.Errorf("expected format=pem, got %q", format)
+	}
+	if !strings.HasPrefix(pubkey, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PUBLIC KEY PEM, got: %.60s", pubkey)
+	}
+}
+
+func TestSSHAgentAdapter_ExportPublicKey_ECDSA(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	kr := agent.NewKeyring()
+	if err := kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "my-ecdsa"}); err != nil {
+		t.Fatalf("add key: %v", err)
+	}
+
+	b := newInMemoryAgentBackend(kr)
+	pubkey, format, err := b.ExportPublicKey("my-ecdsa")
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+	if format != "pem" {
+		t.Errorf("expected format=pem, got %q", format)
+	}
+	if !strings.HasPrefix(pubkey, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PUBLIC KEY PEM, got: %.60s", pubkey)
+	}
+}
+
+func TestSSHAgentAdapter_ExportPublicKey_NotFound(t *testing.T) {
+	b := newInMemoryAgentBackend(agent.NewKeyring())
+	_, _, err := b.ExportPublicKey("nonexistent")
+	if err == nil {
+		t.Error("expected error when key not found in agent")
+	}
+}
+
+func TestSSHAgentAdapter_ExportPublicKey_Roundtrip_Ed25519(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	kr := agent.NewKeyring()
+	if err := kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "my-ed25519"}); err != nil {
+		t.Fatalf("add key: %v", err)
+	}
+
+	b := newInMemoryAgentBackend(kr)
+	exportedPEM, _, err := b.ExportPublicKey("my-ed25519")
+	if err != nil {
+		t.Fatalf("ExportPublicKey: %v", err)
+	}
+
+	// Confirm the exported key matches the original.
+	block, _ := pem.Decode([]byte(exportedPEM))
+	if block == nil {
+		t.Fatal("expected valid PEM block")
+	}
+	parsedPub, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		t.Fatalf("ParsePKIXPublicKey: %v", err)
+	}
+	ed25519Pub, ok := parsedPub.(ed25519.PublicKey)
+	if !ok {
+		t.Fatalf("expected ed25519.PublicKey, got %T", parsedPub)
+	}
+	if !ed25519Pub.Equal(pub) {
+		t.Error("exported public key does not match original")
+	}
+
+	// Verify a direct signature using VerifyWithPEM.
+	data := []byte("hello world")
+	sig := ed25519.Sign(priv, data)
+	verified, err := VerifyWithPEM(exportedPEM, data, sig)
+	if err != nil {
+		t.Fatalf("VerifyWithPEM: %v", err)
+	}
+	if !verified {
+		t.Error("expected verification to succeed using exported public key")
 	}
 }

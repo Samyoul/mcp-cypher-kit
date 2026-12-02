@@ -61,6 +61,32 @@ func Encrypt(keyName string, plaintext []byte) ([]byte, string, error) {
 	return ciphertext, entry.Type, nil
 }
 
+// ExportPublicKey returns the public key material for the named registered key
+// in a format accepted by file_verify. format is "pgp" or "pem".
+func ExportPublicKey(keyName string) (pubkey string, format string, keyType string, err error) {
+	reg, err := loadRegistry()
+	if err != nil {
+		return "", "", "", err
+	}
+	entry, ok := reg.Keys[keyName]
+	if !ok {
+		return "", "", "", fmt.Errorf("no key registered with name %q", keyName)
+	}
+	backend, err := keybackends.AdapterFor(entry.Type)
+	if err != nil {
+		return "", "", "", err
+	}
+	exp, ok := backend.(keybackends.Exporter)
+	if !ok {
+		return "", "", "", fmt.Errorf("key type %q does not support public key export", entry.Type)
+	}
+	pubkey, format, err = exp.ExportPublicKey(entry.Ref)
+	if err != nil {
+		return "", "", "", err
+	}
+	return pubkey, format, entry.Type, nil
+}
+
 // Decrypt decrypts ciphertext with the named registered key. Returns plaintext and key type.
 func Decrypt(keyName string, ciphertext []byte) ([]byte, string, error) {
 	backend, entry, err := resolveAdapter(keyName)

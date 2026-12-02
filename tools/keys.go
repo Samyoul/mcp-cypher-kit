@@ -77,6 +77,26 @@ func handleKeyList(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.
 	})
 }
 
+type keyExportArgs struct {
+	KeyName string `json:"key_name" jsonschema:"registered key name"`
+}
+
+func handleKeyExport(_ context.Context, _ *mcp.CallToolRequest, args keyExportArgs) (*mcp.CallToolResult, any, error) {
+	if args.KeyName == "" {
+		return toolhelp.ErrResult("key_name is required")
+	}
+	pubkey, format, keyType, err := keys.ExportPublicKey(args.KeyName)
+	if err != nil {
+		return toolhelp.ErrResult(err.Error())
+	}
+	return toolhelp.TextResult(map[string]any{
+		"key_name":   args.KeyName,
+		"key_type":   keyType,
+		"format":     format,
+		"public_key": pubkey,
+	})
+}
+
 func registerKeyRegistry(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "key_register",
@@ -90,6 +110,10 @@ func registerKeyRegistry(s *mcp.Server) {
 		Name:        "key_remove",
 		Description: "Remove a named key from the local key registry.",
 	}, handleKeyRemove)
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "key_export",
+		Description: "Export the public key material for a registered key in a format accepted by file_verify. GPG keys return a PGP public key block (format=pgp); env and ssh-agent keys return a PKIX PEM public key (format=pem). Pass the public_key value directly to file_verify as public_key_pem.",
+	}, handleKeyExport)
 }
 
 // --- key_sign / key_verify / key_encrypt / key_decrypt ---

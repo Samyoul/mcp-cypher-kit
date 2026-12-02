@@ -2,6 +2,8 @@ package keybackends
 
 import (
 	"bufio"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"os"
@@ -192,6 +194,36 @@ func sshKeygenFingerprint(path string) string {
 		}
 	}
 	return ""
+}
+
+func (s *sshAgentAdapter) ExportPublicKey(ref string) (string, string, error) {
+	ag, close, err := s.dial()
+	if err != nil {
+		return "", "", err
+	}
+	defer close()
+
+	key, err := s.findKey(ag, ref)
+	if err != nil {
+		return "", "", err
+	}
+
+	// agent.Key does not implement ssh.CryptoPublicKey directly; parse the
+	// wire-format blob to get a concrete ssh.PublicKey that does.
+	parsed, err := ssh.ParsePublicKey(key.Marshal())
+	if err != nil {
+		return "", "", fmt.Errorf("could not parse key blob: %w", err)
+	}
+	cryptoKey, ok := parsed.(ssh.CryptoPublicKey)
+	if !ok {
+		return "", "", fmt.Errorf("key type %T does not expose a crypto.PublicKey", parsed)
+	}
+	der, err := x509.MarshalPKIXPublicKey(cryptoKey.CryptoPublicKey())
+	if err != nil {
+		return "", "", fmt.Errorf("could not marshal public key: %w", err)
+	}
+	block := &pem.Block{Type: "PUBLIC KEY", Bytes: der}
+	return string(pem.EncodeToMemory(block)), "pem", nil
 }
 
 func (s *sshAgentAdapter) Encrypt(_ string, _ []byte) ([]byte, error) {

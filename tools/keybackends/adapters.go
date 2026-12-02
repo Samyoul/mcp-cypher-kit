@@ -51,6 +51,13 @@ type Annotator interface {
 	Annotate(keys []DiscoveredKey)
 }
 
+// Exporter is an optional extension of Adapter for key types that can export
+// their public key material in a format accepted by file_verify.
+// format is "pgp" (PGP public key block) or "pem" (PKIX PEM PUBLIC KEY block).
+type Exporter interface {
+	ExportPublicKey(ref string) (pubkey string, format string, err error)
+}
+
 // AdapterFor returns the Adapter implementation for the given key type.
 func AdapterFor(keyType string) (Adapter, error) {
 	switch keyType {
