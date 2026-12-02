@@ -26,8 +26,6 @@ func main() {
 		os.Exit(0)
 	}
 
-	tools.SetVersion(version)
-
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "mcp-cypher-kit",
 		Version: version,

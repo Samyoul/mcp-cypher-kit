@@ -10,12 +10,6 @@ import (
 //go:embed resources/recipes.md
 var recipesContent string
 
-var serverVersion = "dev"
-
-// SetVersion sets the version string exposed via the cypher-kit://version resource.
-// Call this before Register.
-func SetVersion(v string) { serverVersion = v }
-
 func registerResources(s *mcp.Server) {
 	s.AddResource(&mcp.Resource{
 		URI:         "cypher-kit://recipes",
