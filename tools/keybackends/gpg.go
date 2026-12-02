@@ -102,6 +102,49 @@ func (g *gpgAdapter) keyInfo(grip string) (needsPassphrase bool, isCached bool, 
 	return false, false, fmt.Errorf("unexpected gpg-connect-agent output: %q", string(out))
 }
 
+// VerifyWithOpenPGP verifies an OpenPGP binary or armored detached signature
+// against data using a PGP public key block. The key is imported into a
+// temporary keyring so the caller's keyring is not modified.
+func VerifyWithOpenPGP(pgpPublicKey string, data, sig []byte) (bool, error) {
+	if _, err := exec.LookPath("gpg"); err != nil {
+		return false, fmt.Errorf("gpg binary not found in PATH: %w", err)
+	}
+
+	dir, err := os.MkdirTemp("", "gpg-openpgp-verify-*")
+	if err != nil {
+		return false, fmt.Errorf("could not create temp dir: %w", err)
+	}
+	defer func() {
+		exec.Command("gpgconf", "--homedir", dir, "--kill", "gpg-agent").Run() //nolint:errcheck
+		os.RemoveAll(dir)
+	}()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return false, fmt.Errorf("could not secure temp dir: %w", err)
+	}
+
+	importCmd := exec.Command("gpg", "--homedir", dir, "--batch", "--no-autostart", "--import")
+	importCmd.Stdin = strings.NewReader(pgpPublicKey)
+	if out, err := importCmd.CombinedOutput(); err != nil {
+		return false, fmt.Errorf("gpg import public key: %v: %s", err, out)
+	}
+
+	dataPath := filepath.Join(dir, "data")
+	if err := os.WriteFile(dataPath, data, 0o600); err != nil {
+		return false, fmt.Errorf("could not write temp data file: %w", err)
+	}
+
+	sigPath := filepath.Join(dir, "sig.gpg")
+	if err := os.WriteFile(sigPath, sig, 0o600); err != nil {
+		return false, fmt.Errorf("could not write temp sig file: %w", err)
+	}
+
+	cmd := exec.Command("gpg", "--homedir", dir, "--batch", "--no-autostart", "--trust-model", "always", "--verify", sigPath, dataPath)
+	if err := cmd.Run(); err != nil {
+		return false, nil
+	}
+	return true, nil
+}
+
 func (g *gpgAdapter) Verify(_ string, data, sig []byte) (bool, error) {
 	dir, err := os.MkdirTemp("", "gpg-verify-*")
 	if err != nil {

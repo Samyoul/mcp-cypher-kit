@@ -141,6 +141,54 @@ func TestGPGAdapter_SignVerify_Roundtrip(t *testing.T) {
 	}
 }
 
+func TestVerifyWithOpenPGP_Roundtrip(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+	data := []byte("hello world")
+
+	sig, err := a.Sign(fingerprint, data)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+
+	// Export the public key as a PGP public key block.
+	pubKey, err := exec.Command("gpg", "--export", "--armor", fingerprint).Output()
+	if err != nil {
+		t.Fatalf("gpg export: %v", err)
+	}
+
+	ok, err := VerifyWithOpenPGP(string(pubKey), data, sig)
+	if err != nil {
+		t.Fatalf("VerifyWithOpenPGP: %v", err)
+	}
+	if !ok {
+		t.Error("expected verification to succeed")
+	}
+}
+
+func TestVerifyWithOpenPGP_WrongData(t *testing.T) {
+	fingerprint := setupGPGTestKey(t)
+	a := &gpgAdapter{}
+
+	sig, err := a.Sign(fingerprint, []byte("original"))
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+
+	pubKey, err := exec.Command("gpg", "--export", "--armor", fingerprint).Output()
+	if err != nil {
+		t.Fatalf("gpg export: %v", err)
+	}
+
+	ok, err := VerifyWithOpenPGP(string(pubKey), []byte("tampered"), sig)
+	if err != nil {
+		t.Fatalf("VerifyWithOpenPGP: %v", err)
+	}
+	if ok {
+		t.Error("expected verification to fail for wrong data")
+	}
+}
+
 func TestGPGAdapter_Verify_WrongData(t *testing.T) {
 	fingerprint := setupGPGTestKey(t)
 	a := &gpgAdapter{}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/Samyoul/mcp-cypher-kit/tools/crypto"
 	"github.com/Samyoul/mcp-cypher-kit/tools/keybackends"
@@ -279,7 +280,7 @@ func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs
 
 type fileVerifyArgs struct {
 	Path          string `json:"path"                       jsonschema:"path to the file to verify"`
-	PublicKeyPEM  string `json:"public_key_pem"             jsonschema:"PEM-encoded public key of the signer (PUBLIC KEY or RSA PUBLIC KEY block); supports RSA, ECDSA, Ed25519"`
+	PublicKeyPEM  string `json:"public_key_pem"             jsonschema:"PEM-encoded public key (PUBLIC KEY or RSA PUBLIC KEY block) or a PGP public key block (-----BEGIN PGP PUBLIC KEY BLOCK-----); format must match the signature type"`
 	Hash          string `json:"hash"                       jsonschema:"expected hex-encoded file hash from file_sign"`
 	Signature     string `json:"signature"                  jsonschema:"hex-encoded signature from file_sign"`
 	HashAlgorithm string `json:"hash_algorithm,omitempty"   jsonschema:"hash algorithm used when signing: sha256 (default), sha512, keccak256, blake2b256"`
@@ -316,7 +317,12 @@ func handleFileVerify(_ context.Context, _ *mcp.CallToolRequest, args fileVerify
 		return toolhelp.ErrResult(fmt.Sprintf("invalid signature hex: %v", err))
 	}
 
-	sigOK, err := keybackends.VerifyWithPEM(args.PublicKeyPEM, digest, sig)
+	var sigOK bool
+	if strings.HasPrefix(args.PublicKeyPEM, "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
+		sigOK, err = keybackends.VerifyWithOpenPGP(args.PublicKeyPEM, digest, sig)
+	} else {
+		sigOK, err = keybackends.VerifyWithPEM(args.PublicKeyPEM, digest, sig)
+	}
 	if err != nil {
 		return toolhelp.ErrResult(err.Error())
 	}
@@ -338,6 +344,6 @@ func registerFileSig(s *mcp.Server) {
 	}, handleFileSign)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "file_verify",
-		Description: "Verify a file against a hash and signature produced by file_sign using a PEM-encoded public key. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Supports RSA, ECDSA, and Ed25519 public keys.",
+		Description: "Verify a file against a hash and signature produced by file_sign. Recomputes the file hash, checks it matches the expected hash, and verifies the signature. Returns hash_match, signature_valid, and a combined verified field. Accepts standard PEM public keys (RSA, ECDSA, Ed25519) or PGP public key blocks for OpenPGP signatures.",
 	}, handleFileVerify)
 }

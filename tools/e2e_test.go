@@ -12,6 +12,9 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -336,6 +339,132 @@ func TestE2E_KeyRegistry_Flow(t *testing.T) {
 	}
 }
 
+// pemKeyPair generates a PEM ECDSA P-256 private key and its corresponding public key.
+func pemKeyPair(t *testing.T) (privPEM, pubPEM string) {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa key: %v", err)
+	}
+	privDER, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		t.Fatalf("marshal ec private key: %v", err)
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	if err != nil {
+		t.Fatalf("marshal public key: %v", err)
+	}
+	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: privDER}))
+	pubPEM = string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}))
+	return
+}
+
+// writeTempFile writes content to a temp file and returns its path.
+func writeTempFile(t *testing.T, content string) string {
+	t.Helper()
+	f, err := os.CreateTemp("", "file-sign-test-*")
+	if err != nil {
+		t.Fatalf("create temp file: %v", err)
+	}
+	if _, err := f.WriteString(content); err != nil {
+		t.Fatalf("write temp file: %v", err)
+	}
+	f.Close()
+	t.Cleanup(func() { os.Remove(f.Name()) })
+	return f.Name()
+}
+
+// generatePGPPublicKey generates a fresh PGP public key block in an isolated
+// temp keyring without modifying GNUPGHOME, suitable for use as a wrong-key
+// in verification tests.
+func generatePGPPublicKey(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("gpg"); err != nil {
+		t.Skip("gpg not in PATH")
+	}
+	gnupgHome, err := os.MkdirTemp("/tmp", "gpgtest-wrongkey")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	if err := os.Chmod(gnupgHome, 0o700); err != nil {
+		t.Fatalf("chmod gnupghome: %v", err)
+	}
+	t.Cleanup(func() {
+		exec.Command("gpgconf", "--homedir", gnupgHome, "--kill", "gpg-agent").Run() //nolint:errcheck
+		os.RemoveAll(gnupgHome)
+	})
+
+	batchFile := filepath.Join(gnupgHome, "keygen.batch")
+	batch := "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nSubkey-Type: RSA\nSubkey-Length: 2048\nName-Real: Wrong Key\nName-Email: wrong@example.com\nExpire-Date: 0\n%commit\n"
+	if err := os.WriteFile(batchFile, []byte(batch), 0o600); err != nil {
+		t.Fatalf("write batch file: %v", err)
+	}
+	if out, err := exec.Command("gpg", "--homedir", gnupgHome, "--batch", "--gen-key", batchFile).CombinedOutput(); err != nil {
+		t.Fatalf("gpg gen-key: %v: %s", err, out)
+	}
+
+	out, err := exec.Command("gpg", "--homedir", gnupgHome, "--export", "--armor").Output()
+	if err != nil {
+		t.Fatalf("gpg export: %v", err)
+	}
+	return string(out)
+}
+
+// setupGPGE2EKey creates a temporary GPG keyring with an unprotected test key,
+// sets GNUPGHOME for the duration of the test, and returns the fingerprint and
+// armored public key block.
+func setupGPGE2EKey(t *testing.T) (fingerprint, pgpPublicKey string) {
+	t.Helper()
+	if _, err := exec.LookPath("gpg"); err != nil {
+		t.Skip("gpg not in PATH")
+	}
+	gnupgHome, err := os.MkdirTemp("/tmp", "gpgtest-e2e")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	if err := os.Chmod(gnupgHome, 0o700); err != nil {
+		t.Fatalf("chmod gnupghome: %v", err)
+	}
+	t.Cleanup(func() {
+		exec.Command("gpgconf", "--homedir", gnupgHome, "--kill", "gpg-agent").Run() //nolint:errcheck
+		os.RemoveAll(gnupgHome)
+	})
+	t.Setenv("GNUPGHOME", gnupgHome)
+
+	batchFile := filepath.Join(gnupgHome, "keygen.batch")
+	batch := "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nSubkey-Type: RSA\nSubkey-Length: 2048\nName-Real: E2E Test\nName-Email: e2e@example.com\nExpire-Date: 0\n%commit\n"
+	if err := os.WriteFile(batchFile, []byte(batch), 0o600); err != nil {
+		t.Fatalf("write batch file: %v", err)
+	}
+	if out, err := exec.Command("gpg", "--batch", "--gen-key", batchFile).CombinedOutput(); err != nil {
+		t.Fatalf("gpg gen-key: %v: %s", err, out)
+	}
+
+	out, err := exec.Command("gpg", "--list-keys", "--with-colons").Output()
+	if err != nil {
+		t.Fatalf("gpg list-keys: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, "fpr:") {
+			parts := strings.Split(line, ":")
+			if len(parts) >= 10 && parts[9] != "" {
+				fingerprint = parts[9]
+				break
+			}
+		}
+	}
+	if fingerprint == "" {
+		t.Fatal("could not find fingerprint")
+	}
+
+	pubOut, err := exec.Command("gpg", "--export", "--armor", fingerprint).Output()
+	if err != nil {
+		t.Fatalf("gpg export: %v", err)
+	}
+	pgpPublicKey = string(pubOut)
+	return
+}
+
 // --- key ops encoding ---
 
 // TestE2E_KeySign_HexSignature registers an env-backed ECDSA key, signs data,
@@ -381,5 +510,385 @@ func TestE2E_KeySign_HexSignature(t *testing.T) {
 	out = unmarshalResult(t, res)
 	if out["verified"] != true {
 		t.Errorf("expected verified=true, got %v", out["verified"])
+	}
+}
+
+// --- file_sign ---
+
+func TestE2E_FileSign_ECDSAKey(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_FILE_SIGN_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "hello world")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "fs-key", "type": "env", "ref": "E2E_FILE_SIGN_KEY"})
+
+	res := callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "fs-key"})
+	if res.IsError {
+		t.Fatalf("file_sign error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["hash"] == "" {
+		t.Error("expected non-empty hash")
+	}
+	if out["signature"] == "" {
+		t.Error("expected non-empty signature")
+	}
+	if out["hash_algorithm"] != "sha256" {
+		t.Errorf("expected hash_algorithm=sha256, got %v", out["hash_algorithm"])
+	}
+	if out["key_type"] != "env" {
+		t.Errorf("expected key_type=env, got %v", out["key_type"])
+	}
+}
+
+func TestE2E_FileSign_SHA512(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_FILE_SIGN_SHA512_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "hello world")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "fs-sha512-key", "type": "env", "ref": "E2E_FILE_SIGN_SHA512_KEY"})
+
+	res := callTool(t, cs, "file_sign", map[string]any{
+		"path":           path,
+		"key_name":       "fs-sha512-key",
+		"hash_algorithm": "sha512",
+	})
+	if res.IsError {
+		t.Fatalf("file_sign sha512 error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["hash_algorithm"] != "sha512" {
+		t.Errorf("expected hash_algorithm=sha512, got %v", out["hash_algorithm"])
+	}
+}
+
+func TestE2E_FileSign_MissingFile(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_FILE_SIGN_MISSING_KEY", privPEM)
+	cs := newTestServer(t)
+
+	callTool(t, cs, "key_register", map[string]any{"name": "fs-missing-key", "type": "env", "ref": "E2E_FILE_SIGN_MISSING_KEY"})
+
+	res := callTool(t, cs, "file_sign", map[string]any{"path": "/nonexistent/file.txt", "key_name": "fs-missing-key"})
+	if !res.IsError {
+		t.Error("expected error for missing file")
+	}
+}
+
+func TestE2E_FileSign_UnknownKey(t *testing.T) {
+	withTempRegistry(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "hello world")
+
+	res := callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "no-such-key"})
+	if !res.IsError {
+		t.Error("expected error for unknown key")
+	}
+}
+
+func TestE2E_FileSign_GPGKey(t *testing.T) {
+	withTempRegistry(t)
+	fingerprint, _ := setupGPGE2EKey(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "hello world")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "gpg-fs-key", "type": "gpg", "ref": fingerprint})
+
+	res := callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "gpg-fs-key"})
+	if res.IsError {
+		t.Fatalf("file_sign gpg error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["key_type"] != "gpg" {
+		t.Errorf("expected key_type=gpg, got %v", out["key_type"])
+	}
+	sig, ok := out["signature"].(string)
+	if !ok || sig == "" {
+		t.Fatal("expected non-empty signature")
+	}
+	// Decoded bytes should start with an OpenPGP binary packet header.
+	sigBytes, err := hex.DecodeString(sig)
+	if err != nil {
+		t.Fatalf("decode signature hex: %v", err)
+	}
+	if len(sigBytes) == 0 || (sigBytes[0] != 0xC2 && (sigBytes[0] < 0x88 || sigBytes[0] > 0x8B)) {
+		t.Errorf("expected OpenPGP binary packet, first byte = 0x%02x", sigBytes[0])
+	}
+}
+
+// --- file_verify ---
+
+func TestE2E_FileVerify_ECDSAKey_Roundtrip(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, pubPEM := pemKeyPair(t)
+	t.Setenv("E2E_FV_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content to verify")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "fv-key", "type": "env", "ref": "E2E_FV_KEY"})
+
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "fv-key"}))
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pubPEM,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["verified"] != true {
+		t.Errorf("expected verified=true, got %v", out)
+	}
+	if out["hash_match"] != true {
+		t.Error("expected hash_match=true")
+	}
+	if out["signature_valid"] != true {
+		t.Error("expected signature_valid=true")
+	}
+}
+
+func TestE2E_FileVerify_ECDSAKey_TamperedFile(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, pubPEM := pemKeyPair(t)
+	t.Setenv("E2E_FV_TAMPER_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "original content")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "fv-tamper-key", "type": "env", "ref": "E2E_FV_TAMPER_KEY"})
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "fv-tamper-key"}))
+
+	if err := os.WriteFile(path, []byte("tampered content"), 0o600); err != nil {
+		t.Fatalf("tamper file: %v", err)
+	}
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pubPEM,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["hash_match"] != false {
+		t.Error("expected hash_match=false for tampered file")
+	}
+	if out["verified"] != false {
+		t.Error("expected verified=false for tampered file")
+	}
+}
+
+func TestE2E_FileVerify_ECDSAKey_WrongKey(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	_, wrongPubPEM := pemKeyPair(t)
+	t.Setenv("E2E_FV_WRONG_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content to verify")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "fv-wrong-key", "type": "env", "ref": "E2E_FV_WRONG_KEY"})
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "fv-wrong-key"}))
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": wrongPubPEM,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["hash_match"] != true {
+		t.Error("expected hash_match=true (file unchanged)")
+	}
+	if out["signature_valid"] != false {
+		t.Error("expected signature_valid=false for wrong key")
+	}
+	if out["verified"] != false {
+		t.Error("expected verified=false for wrong key")
+	}
+}
+
+func TestE2E_FileVerify_SHA512_Roundtrip(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, pubPEM := pemKeyPair(t)
+	t.Setenv("E2E_FV_SHA512_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content for sha512 sign")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "fv-sha512-key", "type": "env", "ref": "E2E_FV_SHA512_KEY"})
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{
+		"path":           path,
+		"key_name":       "fv-sha512-key",
+		"hash_algorithm": "sha512",
+	}))
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pubPEM,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+		"hash_algorithm": "sha512",
+	})
+	if res.IsError {
+		t.Fatalf("file_verify sha512: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["verified"] != true {
+		t.Errorf("expected verified=true for sha512 roundtrip, got %v", out)
+	}
+}
+
+func TestE2E_FileVerify_GPGKey_Roundtrip(t *testing.T) {
+	withTempRegistry(t)
+	fingerprint, pgpPublicKey := setupGPGE2EKey(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content signed by gpg")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "gpg-fv-key", "type": "gpg", "ref": fingerprint})
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "gpg-fv-key"}))
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pgpPublicKey,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify gpg: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["verified"] != true {
+		t.Errorf("expected verified=true for GPG roundtrip, got %v", out)
+	}
+	if out["hash_match"] != true {
+		t.Error("expected hash_match=true")
+	}
+	if out["signature_valid"] != true {
+		t.Error("expected signature_valid=true")
+	}
+}
+
+func TestE2E_FileVerify_GPGKey_TamperedFile(t *testing.T) {
+	withTempRegistry(t)
+	fingerprint, pgpPublicKey := setupGPGE2EKey(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "original gpg content")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "gpg-fv-tamper-key", "type": "gpg", "ref": fingerprint})
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "gpg-fv-tamper-key"}))
+
+	if err := os.WriteFile(path, []byte("tampered gpg content"), 0o600); err != nil {
+		t.Fatalf("tamper file: %v", err)
+	}
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pgpPublicKey,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["hash_match"] != false {
+		t.Error("expected hash_match=false for tampered file")
+	}
+	if out["signature_valid"] != false {
+		t.Error("expected signature_valid=false for tampered file")
+	}
+	if out["verified"] != false {
+		t.Error("expected verified=false for tampered file")
+	}
+}
+
+func TestE2E_FileVerify_GPGKey_WrongKey(t *testing.T) {
+	withTempRegistry(t)
+	fingerprint, _ := setupGPGE2EKey(t)
+	wrongPGPPublicKey := generatePGPPublicKey(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content signed by gpg")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "gpg-fv-wrong-key", "type": "gpg", "ref": fingerprint})
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "gpg-fv-wrong-key"}))
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": wrongPGPPublicKey,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["hash_match"] != true {
+		t.Error("expected hash_match=true (file unchanged)")
+	}
+	if out["signature_valid"] != false {
+		t.Error("expected signature_valid=false for wrong GPG key")
+	}
+	if out["verified"] != false {
+		t.Error("expected verified=false for wrong GPG key")
+	}
+}
+
+func TestE2E_FileVerify_InvalidPublicKey(t *testing.T) {
+	withTempRegistry(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content")
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": "not a valid key or pem block",
+		"hash":           "aabb",
+		"signature":      "aabb",
+	})
+	if !res.IsError {
+		t.Error("expected error for invalid public key")
+	}
+}
+
+func TestE2E_FileVerify_MissingFile(t *testing.T) {
+	withTempRegistry(t)
+	_, pubPEM := pemKeyPair(t)
+	cs := newTestServer(t)
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           "/nonexistent/file.txt",
+		"public_key_pem": pubPEM,
+		"hash":           "abc123",
+		"signature":      "abc123",
+	})
+	if !res.IsError {
+		t.Error("expected error for missing file")
+	}
+}
+
+func TestE2E_FileVerify_InvalidSignatureHex(t *testing.T) {
+	withTempRegistry(t)
+	_, pubPEM := pemKeyPair(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content")
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pubPEM,
+		"hash":           "abc123",
+		"signature":      "not-valid-hex!!",
+	})
+	if !res.IsError {
+		t.Error("expected error for invalid signature hex")
 	}
 }

@@ -153,6 +153,77 @@ func TestEnvBackend_Sign_BadPEM(t *testing.T) {
 	}
 }
 
+func pemECDSAPublicKey(t *testing.T) (privPEM, pubPEM string) {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa key: %v", err)
+	}
+	privDER, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		t.Fatalf("marshal ec private key: %v", err)
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	if err != nil {
+		t.Fatalf("marshal public key: %v", err)
+	}
+	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: privDER}))
+	pubPEM = string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}))
+	return
+}
+
+func TestVerifyWithPEM_ECDSA_Roundtrip(t *testing.T) {
+	privPEM, pubPEM := pemECDSAPublicKey(t)
+	t.Setenv("TEST_VPK_ECDSA", privPEM)
+	b := &envAdapter{}
+	data := []byte("hello world")
+
+	sig, err := b.Sign("TEST_VPK_ECDSA", data)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	ok, err := VerifyWithPEM(pubPEM, data, sig)
+	if err != nil {
+		t.Fatalf("VerifyWithPEM: %v", err)
+	}
+	if !ok {
+		t.Error("expected verification to succeed")
+	}
+}
+
+func TestVerifyWithPEM_ECDSA_WrongData(t *testing.T) {
+	privPEM, pubPEM := pemECDSAPublicKey(t)
+	t.Setenv("TEST_VPK_ECDSA_WRONG", privPEM)
+	b := &envAdapter{}
+
+	sig, err := b.Sign("TEST_VPK_ECDSA_WRONG", []byte("original"))
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	ok, err := VerifyWithPEM(pubPEM, []byte("tampered"), sig)
+	if err != nil {
+		t.Fatalf("VerifyWithPEM: %v", err)
+	}
+	if ok {
+		t.Error("expected verification to fail for wrong data")
+	}
+}
+
+func TestVerifyWithPEM_InvalidPEM(t *testing.T) {
+	_, err := VerifyWithPEM("not a pem block", []byte("data"), []byte("sig"))
+	if err == nil {
+		t.Error("expected error for invalid PEM")
+	}
+}
+
+func TestVerifyWithPEM_UnsupportedPEMType(t *testing.T) {
+	block := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})
+	_, err := VerifyWithPEM(string(block), []byte("data"), []byte("sig"))
+	if err == nil {
+		t.Error("expected error for unsupported PEM type")
+	}
+}
+
 func TestEnvBackend_Encrypt_UnsupportedKeyType(t *testing.T) {
 	t.Setenv("TEST_KEY", pemECDSAPrivateKey(t))
 	b := &envAdapter{}
