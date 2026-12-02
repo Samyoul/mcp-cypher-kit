@@ -892,3 +892,259 @@ func TestE2E_FileVerify_InvalidSignatureHex(t *testing.T) {
 		t.Error("expected error for invalid signature hex")
 	}
 }
+
+// --- key_export ---
+
+func TestE2E_KeyExport_EnvKey(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_EXPORT_ENV_KEY", privPEM)
+	cs := newTestServer(t)
+
+	callTool(t, cs, "key_register", map[string]any{"name": "export-env-key", "type": "env", "ref": "E2E_EXPORT_ENV_KEY"})
+
+	res := callTool(t, cs, "key_export", map[string]any{"key_name": "export-env-key"})
+	if res.IsError {
+		t.Fatalf("key_export error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["format"] != "pem" {
+		t.Errorf("expected format=pem, got %v", out["format"])
+	}
+	if out["key_type"] != "env" {
+		t.Errorf("expected key_type=env, got %v", out["key_type"])
+	}
+	pubkey, ok := out["public_key"].(string)
+	if !ok || !strings.HasPrefix(pubkey, "-----BEGIN PUBLIC KEY-----") {
+		t.Errorf("expected PUBLIC KEY PEM, got: %.60v", out["public_key"])
+	}
+}
+
+func TestE2E_KeyExport_GPGKey(t *testing.T) {
+	withTempRegistry(t)
+	fingerprint, _ := setupGPGE2EKey(t)
+	cs := newTestServer(t)
+
+	callTool(t, cs, "key_register", map[string]any{"name": "export-gpg-key", "type": "gpg", "ref": fingerprint})
+
+	res := callTool(t, cs, "key_export", map[string]any{"key_name": "export-gpg-key"})
+	if res.IsError {
+		t.Fatalf("key_export error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["format"] != "pgp" {
+		t.Errorf("expected format=pgp, got %v", out["format"])
+	}
+	if out["key_type"] != "gpg" {
+		t.Errorf("expected key_type=gpg, got %v", out["key_type"])
+	}
+	pubkey, ok := out["public_key"].(string)
+	if !ok || !strings.HasPrefix(pubkey, "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
+		t.Errorf("expected PGP public key block, got: %.60v", out["public_key"])
+	}
+}
+
+func TestE2E_KeyExport_UnknownKey(t *testing.T) {
+	withTempRegistry(t)
+	cs := newTestServer(t)
+
+	res := callTool(t, cs, "key_export", map[string]any{"key_name": "no-such-key"})
+	if !res.IsError {
+		t.Error("expected error for unknown key")
+	}
+}
+
+func TestE2E_KeyExport_KeychainKey(t *testing.T) {
+	withTempRegistry(t)
+	cs := newTestServer(t)
+
+	callTool(t, cs, "key_register", map[string]any{"name": "export-kc-key", "type": "keychain", "ref": "My Key"})
+
+	res := callTool(t, cs, "key_export", map[string]any{"key_name": "export-kc-key"})
+	if !res.IsError {
+		t.Error("expected error for keychain key (export not supported)")
+	}
+}
+
+// TestE2E_KeyExport_FileSign_FileVerify_Roundtrip_Env exercises the full
+// sign-then-verify flow using key_export to supply the public key to
+// file_verify, without any out-of-band key material.
+func TestE2E_KeyExport_FileSign_FileVerify_Roundtrip_Env(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_EXPORT_FV_KEY", privPEM)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content to sign and verify")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "export-fv-key", "type": "env", "ref": "E2E_EXPORT_FV_KEY"})
+
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "export-fv-key"}))
+
+	exportOut := unmarshalResult(t, callTool(t, cs, "key_export", map[string]any{"key_name": "export-fv-key"}))
+	pubkey, ok := exportOut["public_key"].(string)
+	if !ok || pubkey == "" {
+		t.Fatalf("expected non-empty public_key from key_export, got %v", exportOut["public_key"])
+	}
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pubkey,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["verified"] != true {
+		t.Errorf("expected verified=true, got %v", out)
+	}
+}
+
+func TestE2E_KeyExport_EmptyKeyName(t *testing.T) {
+	withTempRegistry(t)
+	cs := newTestServer(t)
+
+	res := callTool(t, cs, "key_export", map[string]any{"key_name": ""})
+	if !res.IsError {
+		t.Error("expected error for empty key_name")
+	}
+}
+
+func TestE2E_KeyExport_AfterRemove(t *testing.T) {
+	withTempRegistry(t)
+	privPEM, _ := pemKeyPair(t)
+	t.Setenv("E2E_EXPORT_REMOVED_KEY", privPEM)
+	cs := newTestServer(t)
+
+	// Confirm export works before removal.
+	callTool(t, cs, "key_register", map[string]any{"name": "removed-key", "type": "env", "ref": "E2E_EXPORT_REMOVED_KEY"})
+	res := callTool(t, cs, "key_export", map[string]any{"key_name": "removed-key"})
+	if res.IsError {
+		t.Fatalf("expected export to succeed before removal: %s", textOf(t, res))
+	}
+
+	// Remove and confirm export now errors.
+	callTool(t, cs, "key_remove", map[string]any{"name": "removed-key"})
+	res = callTool(t, cs, "key_export", map[string]any{"key_name": "removed-key"})
+	if !res.IsError {
+		t.Error("expected error exporting a removed key")
+	}
+}
+
+func TestE2E_KeyExport_MultipleKeys_CorrectOneReturned(t *testing.T) {
+	withTempRegistry(t)
+	privA, _ := pemKeyPair(t)
+	privB, _ := pemKeyPair(t)
+	t.Setenv("E2E_EXPORT_KEY_A", privA)
+	t.Setenv("E2E_EXPORT_KEY_B", privB)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "signed by key-a")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "multi-key-a", "type": "env", "ref": "E2E_EXPORT_KEY_A"})
+	callTool(t, cs, "key_register", map[string]any{"name": "multi-key-b", "type": "env", "ref": "E2E_EXPORT_KEY_B"})
+
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "multi-key-a"}))
+
+	// Export key-a and verify the key-a signature — must succeed.
+	exportA := unmarshalResult(t, callTool(t, cs, "key_export", map[string]any{"key_name": "multi-key-a"}))
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": exportA["public_key"],
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify with exported key-a: %s", textOf(t, res))
+	}
+	if unmarshalResult(t, res)["verified"] != true {
+		t.Error("expected verified=true: exported key-a should verify key-a signature")
+	}
+
+	// Export key-b and verify the same key-a signature — must fail.
+	// This cross-check catches a bug where the wrong registry entry is returned,
+	// regardless of Go map iteration order.
+	exportB := unmarshalResult(t, callTool(t, cs, "key_export", map[string]any{"key_name": "multi-key-b"}))
+	res = callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": exportB["public_key"],
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify with exported key-b: %s", textOf(t, res))
+	}
+	if unmarshalResult(t, res)["verified"] != false {
+		t.Error("expected verified=false: exported key-b must not verify key-a signature")
+	}
+}
+
+func TestE2E_KeyExport_WrongKey_FileVerify_Fails(t *testing.T) {
+	withTempRegistry(t)
+	privA, _ := pemKeyPair(t)
+	privB, _ := pemKeyPair(t)
+	t.Setenv("E2E_EXPORT_WRONG_KEY_A", privA)
+	t.Setenv("E2E_EXPORT_WRONG_KEY_B", privB)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "signed by key-a, verified with key-b")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "wrong-sign-key", "type": "env", "ref": "E2E_EXPORT_WRONG_KEY_A"})
+	callTool(t, cs, "key_register", map[string]any{"name": "wrong-export-key", "type": "env", "ref": "E2E_EXPORT_WRONG_KEY_B"})
+
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "wrong-sign-key"}))
+
+	// Export key-b and try to verify a signature made by key-a — should fail.
+	exportOut := unmarshalResult(t, callTool(t, cs, "key_export", map[string]any{"key_name": "wrong-export-key"}))
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": exportOut["public_key"],
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["hash_match"] != true {
+		t.Error("expected hash_match=true (file is unmodified)")
+	}
+	if out["signature_valid"] != false {
+		t.Error("expected signature_valid=false when verifying with wrong key")
+	}
+	if out["verified"] != false {
+		t.Error("expected verified=false when verifying with wrong key")
+	}
+}
+
+// TestE2E_KeyExport_FileSign_FileVerify_Roundtrip_GPG exercises the same
+// full flow for a GPG key — the original friction point.
+func TestE2E_KeyExport_FileSign_FileVerify_Roundtrip_GPG(t *testing.T) {
+	withTempRegistry(t)
+	fingerprint, _ := setupGPGE2EKey(t)
+	cs := newTestServer(t)
+	path := writeTempFile(t, "content signed by gpg")
+
+	callTool(t, cs, "key_register", map[string]any{"name": "export-gpg-fv-key", "type": "gpg", "ref": fingerprint})
+
+	signOut := unmarshalResult(t, callTool(t, cs, "file_sign", map[string]any{"path": path, "key_name": "export-gpg-fv-key"}))
+
+	exportOut := unmarshalResult(t, callTool(t, cs, "key_export", map[string]any{"key_name": "export-gpg-fv-key"}))
+	pubkey, ok := exportOut["public_key"].(string)
+	if !ok || pubkey == "" {
+		t.Fatalf("expected non-empty public_key from key_export, got %v", exportOut["public_key"])
+	}
+
+	res := callTool(t, cs, "file_verify", map[string]any{
+		"path":           path,
+		"public_key_pem": pubkey,
+		"hash":           signOut["hash"],
+		"signature":      signOut["signature"],
+	})
+	if res.IsError {
+		t.Fatalf("file_verify error: %s", textOf(t, res))
+	}
+	out := unmarshalResult(t, res)
+	if out["verified"] != true {
+		t.Errorf("expected verified=true for GPG key_export roundtrip, got %v", out)
+	}
+}
