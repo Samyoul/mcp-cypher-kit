@@ -155,6 +155,47 @@ func TestSSHAgentAdapter_Discover(t *testing.T) {
 	if keys[0].Type != "ssh-agent" {
 		t.Errorf("expected type ssh-agent, got %q", keys[0].Type)
 	}
+	if keys[0].Algorithm != "ssh-ed25519" {
+		t.Errorf("expected algorithm=ssh-ed25519, got %q", keys[0].Algorithm)
+	}
+}
+
+func TestSSHAgentAdapter_Discover_AlgorithmField(t *testing.T) {
+	_, ed25519Priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ed25519 key: %v", err)
+	}
+	ecdsaPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa key: %v", err)
+	}
+	kr := agent.NewKeyring()
+	if err := kr.Add(agent.AddedKey{PrivateKey: ed25519Priv, Comment: "my-ed25519"}); err != nil {
+		t.Fatalf("add ed25519 key: %v", err)
+	}
+	if err := kr.Add(agent.AddedKey{PrivateKey: ecdsaPriv, Comment: "my-ecdsa"}); err != nil {
+		t.Fatalf("add ecdsa key: %v", err)
+	}
+
+	b := newInMemoryAgentBackend(kr)
+	keys, err := b.Discover()
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if len(keys) != 2 {
+		t.Fatalf("expected 2 keys, got %d", len(keys))
+	}
+
+	algoByRef := map[string]string{}
+	for _, k := range keys {
+		algoByRef[k.Ref] = k.Algorithm
+	}
+	if algoByRef["my-ed25519"] != "ssh-ed25519" {
+		t.Errorf("expected algorithm=ssh-ed25519, got %q", algoByRef["my-ed25519"])
+	}
+	if algoByRef["my-ecdsa"] != "ecdsa-sha2-nistp256" {
+		t.Errorf("expected algorithm=ecdsa-sha2-nistp256, got %q", algoByRef["my-ecdsa"])
+	}
 }
 
 func TestSSHConfigIdentityFiles_Deduplication(t *testing.T) {

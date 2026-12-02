@@ -433,7 +433,7 @@ func TestGPGAdapter_ExportPublicKey_Roundtrip(t *testing.T) {
 }
 
 func TestGPGAdapter_Discover(t *testing.T) {
-	setupGPGTestKey(t)
+	setupGPGTestKey(t) // creates a 2048-bit RSA key
 	a := &gpgAdapter{}
 
 	keys, err := a.Discover()
@@ -449,6 +449,41 @@ func TestGPGAdapter_Discover(t *testing.T) {
 		}
 		if k.Ref == "" {
 			t.Error("expected non-empty Ref (fingerprint)")
+		}
+		if k.Algorithm == "" {
+			t.Error("expected non-empty Algorithm")
+		}
+	}
+	// setupGPGTestKey generates a 2048-bit RSA key; algo number 1 → "rsa2048".
+	if keys[0].Algorithm != "rsa2048" {
+		t.Errorf("expected algorithm=rsa2048 for test RSA-2048 key, got %q", keys[0].Algorithm)
+	}
+}
+
+func TestGPGAlgorithmLabel(t *testing.T) {
+	cases := []struct {
+		algoNum string
+		keyLen  string
+		want    string
+	}{
+		{"1", "4096", "rsa4096"},
+		{"1", "2048", "rsa2048"},
+		{"2", "4096", "rsa4096"},
+		{"3", "2048", "rsa2048"},
+		{"17", "2048", "dsa2048"},
+		{"18", "2048", "elgamal2048"},
+		{"19", "256", "ecdsa256"},
+		{"19", "384", "ecdsa384"},
+		{"19", "", "ecdsa"},
+		{"22", "255", "ed25519"},
+		{"22", "", "ed25519"},
+		{"99", "512", ""},
+		{"", "512", ""},
+	}
+	for _, tc := range cases {
+		got := gpgAlgorithmLabel(tc.algoNum, tc.keyLen)
+		if got != tc.want {
+			t.Errorf("gpgAlgorithmLabel(%q, %q) = %q, want %q", tc.algoNum, tc.keyLen, got, tc.want)
 		}
 	}
 }

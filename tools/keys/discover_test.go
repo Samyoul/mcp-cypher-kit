@@ -63,6 +63,9 @@ func TestDiscover_SSHAgent_WithKey(t *testing.T) {
 	if discovered[0].Ref != "discover-test" {
 		t.Errorf("expected ref=discover-test, got %q", discovered[0].Ref)
 	}
+	if discovered[0].Algorithm != "ssh-ed25519" {
+		t.Errorf("expected algorithm=ssh-ed25519, got %q", discovered[0].Algorithm)
+	}
 	if len(checked) == 0 || checked[0] != "ssh-agent" {
 		t.Errorf("expected ssh-agent in checked, got %v", checked)
 	}

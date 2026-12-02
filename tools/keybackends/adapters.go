@@ -21,7 +21,8 @@ type DiscoveredKey struct {
 	Type        string          `json:"type"`
 	Ref         string          `json:"ref"`
 	Description string          `json:"description,omitempty"`
-	Expiry      string          `json:"expiry,omitempty"` // RFC3339 date, or empty if no expiry
+	Algorithm   string          `json:"algorithm,omitempty"` // e.g. rsa4096, ed25519, ssh-ed25519
+	Expiry      string          `json:"expiry,omitempty"`    // RFC3339 date, or empty if no expiry
 	Expired     bool            `json:"expired,omitempty"`
 	GPG         *GPGAnnotations `json:"gpg,omitempty"`
 	SSH         *SSHAnnotations `json:"ssh,omitempty"`

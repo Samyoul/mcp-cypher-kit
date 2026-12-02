@@ -199,7 +199,7 @@ func (g *gpgAdapter) Discover() ([]DiscoveredKey, error) {
 	}
 
 	var keys []DiscoveredKey
-	var currentFP, currentExpiry string
+	var currentFP, currentExpiry, currentAlgorithm string
 	for _, line := range strings.Split(string(out), "\n") {
 		parts := strings.Split(line, ":")
 		if len(parts) < 10 {
@@ -209,6 +209,7 @@ func (g *gpgAdapter) Discover() ([]DiscoveredKey, error) {
 		case "sec":
 			currentFP = ""
 			currentExpiry = parseGPGExpiry(parts[6])
+			currentAlgorithm = gpgAlgorithmLabel(parts[3], parts[2])
 		case "fpr":
 			if currentFP == "" {
 				currentFP = parts[9]
@@ -219,6 +220,7 @@ func (g *gpgAdapter) Discover() ([]DiscoveredKey, error) {
 					Type:        "gpg",
 					Ref:         currentFP,
 					Description: parts[9],
+					Algorithm:   currentAlgorithm,
 					Expiry:      currentExpiry,
 				})
 				currentFP = "" // one entry per key using the primary UID
@@ -226,6 +228,29 @@ func (g *gpgAdapter) Discover() ([]DiscoveredKey, error) {
 		}
 	}
 	return keys, nil
+}
+
+// gpgAlgorithmLabel maps a GPG public-key algorithm number and key-length field
+// (both from --list-secret-keys --with-colons) to a human-readable label such
+// as "rsa4096" or "ed25519". Returns empty string for unknown algorithm numbers.
+func gpgAlgorithmLabel(algoNum, keyLen string) string {
+	switch algoNum {
+	case "1", "2", "3":
+		return "rsa" + keyLen
+	case "17":
+		return "dsa" + keyLen
+	case "18":
+		return "elgamal" + keyLen
+	case "19":
+		if keyLen != "" {
+			return "ecdsa" + keyLen
+		}
+		return "ecdsa"
+	case "22":
+		return "ed25519"
+	default:
+		return ""
+	}
 }
 
 // parseGPGExpiry converts a GPG colon-format expiry field (Unix timestamp or
