@@ -15,4 +15,5 @@ func Register(s *mcp.Server) {
 	registerKeyDiscover(s)
 	registerSanitise(s)
 	registerStego(s)
+	registerResources(s)
 }
