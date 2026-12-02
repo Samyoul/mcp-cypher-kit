@@ -29,7 +29,6 @@ func (g *gpgAdapter) Sign(ref string, data []byte) ([]byte, error) {
 	}
 	cmd := exec.Command("gpg",
 		"--batch", "--yes",
-		"--armor",
 		"--detach-sign",
 		"--local-user", ref,
 		"--output", "-",
@@ -118,7 +117,7 @@ func (g *gpgAdapter) Verify(_ string, data, sig []byte) (bool, error) {
 		return false, fmt.Errorf("could not write temp data file: %w", err)
 	}
 
-	sigPath := filepath.Join(dir, "sig.asc")
+	sigPath := filepath.Join(dir, "sig.gpg")
 	if err := os.WriteFile(sigPath, sig, 0o600); err != nil {
 		return false, fmt.Errorf("could not write temp sig file: %w", err)
 	}
