@@ -25,6 +25,7 @@ See [[projects/mcp-cypher-kit/README]] for parameter reference.
 - [[#Keys]]
 - [[#Sanitise]]
 - [[#Steganography]]
+- [[#File signing]]
 - [[#Multi-tool workflows]]
 
 ---
