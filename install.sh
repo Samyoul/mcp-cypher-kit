@@ -210,10 +210,11 @@ else
     "mcpServers_object"
 fi
 
-detect_agent "Cursor"   "~/.cursor/mcp.json"                  "mcpServers_object"
-detect_agent "Windsurf" "~/.codeium/windsurf/mcp_config.json" "mcpServers_object"
-detect_agent "Zed"      "~/.config/zed/settings.json"         "zed_context_servers"
-detect_agent "Continue" "~/.continue/config.json"             "mcpServers_array"
+detect_agent "Claude Code" "~/.claude/settings.json"              "mcpServers_object"
+detect_agent "Cursor"     "~/.cursor/mcp.json"                  "mcpServers_object"
+detect_agent "Windsurf"   "~/.codeium/windsurf/mcp_config.json" "mcpServers_object"
+detect_agent "Zed"        "~/.config/zed/settings.json"         "zed_context_servers"
+detect_agent "Continue"   "~/.continue/config.json"             "mcpServers_array"
 
 if [[ ${#DETECTED_AGENTS[@]} -eq 0 ]]; then
   warn "No AI agents detected -- configure manually, see README"
