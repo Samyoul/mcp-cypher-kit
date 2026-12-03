@@ -151,9 +151,15 @@ func TestFetchKeys_InvalidJWKSResponse(t *testing.T) {
 
 func TestFetchKeys_KeyWithMetadata(t *testing.T) {
 	k := makeECPublicJWK(t)
-	k.Set("kid", "test-key-id")
-	k.Set("use", "sig")
-	k.Set("alg", "ES256")
+	if err := k.Set("kid", "test-key-id"); err != nil {
+		t.Fatalf("set kid: %v", err)
+	}
+	if err := k.Set("use", "sig"); err != nil {
+		t.Fatalf("set use: %v", err)
+	}
+	if err := k.Set("alg", "ES256"); err != nil {
+		t.Fatalf("set alg: %v", err)
+	}
 	srv := serveJWKS(t, makeJWKSJSON(t, k))
 
 	keys, err := FetchKeys(context.Background(), srv.URL)

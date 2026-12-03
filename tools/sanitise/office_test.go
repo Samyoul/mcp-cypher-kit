@@ -53,7 +53,9 @@ func buildOfficeZIP(t *testing.T, files map[string]string) []byte {
 		if err != nil {
 			t.Fatalf("create ZIP entry %s: %v", name, err)
 		}
-		fw.Write([]byte(content))
+		if _, err := fw.Write([]byte(content)); err != nil {
+			t.Fatalf("write ZIP entry %s: %v", name, err)
+		}
 	}
 	if err := w.Close(); err != nil {
 		t.Fatalf("close ZIP: %v", err)
@@ -90,7 +92,9 @@ func readZIPFile(t *testing.T, data []byte, name string) []byte {
 			}
 			defer rc.Close()
 			var buf bytes.Buffer
-			buf.ReadFrom(rc)
+			if _, err := buf.ReadFrom(rc); err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
 			return buf.Bytes()
 		}
 	}

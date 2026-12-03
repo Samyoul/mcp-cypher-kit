@@ -201,14 +201,16 @@ func TestSSHAgentAdapter_Discover_AlgorithmField(t *testing.T) {
 func TestSSHConfigIdentityFiles_Deduplication(t *testing.T) {
 	dir := t.TempDir()
 	config := filepath.Join(dir, "config")
-	os.WriteFile(config, []byte(`
+	if err := os.WriteFile(config, []byte(`
 Host example.com
   IdentityFile ~/.ssh/id_ed25519
   IdentityFile ~/.ssh/id_rsa
 
 Host other
   IdentityFile ~/.ssh/id_ed25519
-`), 0o600)
+`), 0o600); err != nil {
+		t.Fatalf("write SSH config: %v", err)
+	}
 
 	files := sshConfigIdentityFiles(config)
 	if len(files) != 2 {
