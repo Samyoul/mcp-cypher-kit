@@ -39,7 +39,7 @@ run() {
   fi
 }
 
-section() { printf '\n── %s %s\n' "$1" "$(printf '─%.0s' {1..50})" | head -c 60; printf '\n'; }
+section() { printf '\n── %s\n' "$1"; }
 
 # ── stage 2: preflight ─────────────────────────────────────────────────────────
 section "Preflight"
@@ -171,7 +171,7 @@ fi
 
 # ── skip agent config if --upgrade ────────────────────────────────────────────
 if $UPGRADE; then
-  printf '\n── Summary %s\n' "$(printf '─%.0s' {1..50})" | head -c 60; printf '\n'
+  printf '\n── Summary\n'
   ok "Binary updated to ${VERSION}"
   echo "  Agent configs unchanged (--upgrade)"
   exit 0
