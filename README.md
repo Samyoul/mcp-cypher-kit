@@ -1,6 +1,6 @@
 # MCP Cypher Kit
 
-[![CI](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml)
+[![Tests](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml)
 [![Lint](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/lint.yml/badge.svg)](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/lint.yml)
 [![GitHub release](https://img.shields.io/github/release/Samyoul/mcp-cypher-kit.svg)](https://github.com/Samyoul/mcp-cypher-kit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
