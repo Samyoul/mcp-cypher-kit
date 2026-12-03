@@ -5,12 +5,32 @@
 [![GitHub release](https://img.shields.io/github/release/Samyoul/mcp-cypher-kit.svg)](https://github.com/Samyoul/mcp-cypher-kit/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A Go MCP server exposing cryptographic operations to AI assistants. Runs over stdio - drop it into Claude Desktop, Claude Code, Cursor, or any MCP-compatible agent and call crypto primitives inline without leaving your environment.
+A Go MCP server that brings cryptographic operations into AI assistants, without compromising your keys.
+
+Drop it into Claude Desktop, Claude Code, Cursor, or any MCP-compatible agent and call crypto primitives inline, without leaving your environment and without exposing key material to the AI.
+
+## Security model
+
+Cryptographic tools are only as trustworthy as how they handle your keys. MCP Cypher Kit is built around one principle: **key material never leaves its native backend**.
+
+When you sign, verify, encrypt, or decrypt, the operation is delegated to your GPG keyring, SSH agent, or macOS Keychain. The AI sees the result (a signature, a ciphertext, a verification outcome, a public key ) but never the key itself. Keys are referenced by name in a local registry; the registry stores only a fingerprint or backend reference, never key material.
+
+**What this means in practice:**
+
+- An AI assistant using this tool cannot exfiltrate your private keys
+- Signing a file with your GPG key works the same way as `git commit -S`, the key stays in gpg-agent
+- HMAC secrets are read from environment variables by name; they never pass through the conversation
+- Constant-time comparison is used for HMAC tag verification, preventing timing attacks
+
+**Verified installs:** the installation script downloads a SHA256 checksum alongside the binary and verifies it before writing anything to disk. Releases are built reproducibly via GitHub Actions and all artifacts are published with checksums.
+
+**Open and auditable:** MIT licensed, with a [responsible disclosure policy](SECURITY.md). The sub-packages (`tools/crypto`, `tools/web`, `tools/keys`) are pure Go with no MCP dependency, the cryptographic logic can be read and audited independently of the server layer.
 
 ## Contents
 
 - [Install](#install)
 - [Agent configuration](#agent-configuration)
+- [Recipes](#recipes)
 - [Tools](#tools)
   - [Cryptographic primitives](#cryptographic-primitives)
   - [Web / PKI](#web--pki)
@@ -18,7 +38,6 @@ A Go MCP server exposing cryptographic operations to AI assistants. Runs over st
   - [File signing](#file-signing)
   - [Privacy](#privacy)
 - [Key backends](#key-backends)
-- [Recipes](#recipes)
 - [Architecture](#architecture)
 
 ---
@@ -86,6 +105,61 @@ Config file locations:
 | Continue | `~/.continue/config.json` |
 
 Restart the agent after editing its config.
+
+---
+
+## Recipes
+
+A few examples to show what working with cypher-kit looks like in practice. See [tools/resources/recipes.md](tools/resources/recipes.md) for the full set including multi-tool workflows.
+
+### Sign and verify a release artifact
+After creating an artifact sign and release it and then verify it on another machine (`file_sign` / `file_verify`)
+
+Signing:
+```json
+{ "tool": "file_sign", "path": "/path/to/artifact.tar.gz", "key_name": "release-key", "sidecar": true }
+```
+
+Verification (sidecar carries the hash, signature, and public key, no extra files needed):
+```json
+{ "tool": "file_verify", "path": "/path/to/artifact.tar.gz", "sidecar": true }
+```
+
+### Watermark an image before distribution (`sanitise` + `stego_embed`)
+
+Sanitise first to strip existing metadata, then embed a recipient-specific string invisibly into the PNG. If the image leaks, extract the watermark to identify the source.
+
+```json
+{ "tool": "sanitise", "path": "/path/to/image.png", "override": true }
+```
+```json
+{ "tool": "stego_embed", "path": "/path/to/image.png", "message": "Licensed to: alice@example.com 2026-12-03" }
+```
+
+### Verify an incoming webhook signature (`hmac`)
+
+```json
+{
+  "tool": "hmac",
+  "data": "<raw request body>",
+  "secret_env": "WEBHOOK_SECRET",
+  "algorithm": "sha256",
+  "tag": "<hex from X-Hub-Signature-256>"
+}
+```
+
+Returns `"valid": true` or `"valid": false` via constant-time comparison. The secret never appears in the conversation.
+
+### Verify a JWT against a live JWKS endpoint (`jwt_verify`)
+
+```json
+{
+  "tool": "jwt_verify",
+  "token": "eyJ...",
+  "jwks_url": "https://your-auth-provider/.well-known/jwks.json",
+  "issuer": "https://your-auth-provider/"
+}
+```
 
 ---
 
@@ -290,60 +364,6 @@ Embed a message into a PNG using LSB steganography. One bit per R, G, B channel 
 Extract a message previously embedded with `stego_embed`.
 
 - `image_path`: path to the stego PNG
-
----
-
-## Recipes
-
-A few examples to show what working with cypher-kit looks like in practice. See [tools/resources/recipes.md](tools/resources/recipes.md) for the full set including multi-tool workflows.
-
-### Verify an incoming webhook signature (`hmac`)
-
-```json
-{
-  "tool": "hmac",
-  "data": "<raw request body>",
-  "secret_env": "WEBHOOK_SECRET",
-  "algorithm": "sha256",
-  "tag": "<hex from X-Hub-Signature-256>"
-}
-```
-
-Returns `"valid": true` or `"valid": false` via constant-time comparison. The secret never appears in the conversation.
-
-### Verify a JWT against a live JWKS endpoint (`jwt_verify`)
-
-```json
-{
-  "tool": "jwt_verify",
-  "token": "eyJ...",
-  "jwks_url": "https://your-auth-provider/.well-known/jwks.json",
-  "issuer": "https://your-auth-provider/"
-}
-```
-
-### Sign a release artifact and verify it on another machine (`file_sign` / `file_verify`)
-
-Signing:
-```json
-{ "tool": "file_sign", "path": "/path/to/artifact.tar.gz", "key_name": "release-key", "sidecar": true }
-```
-
-Verification (sidecar carries the hash, signature, and public key -- no extra files needed):
-```json
-{ "tool": "file_verify", "path": "/path/to/artifact.tar.gz", "sidecar": true }
-```
-
-### Watermark an image before distribution (`sanitise` + `stego_embed`)
-
-Sanitise first to strip existing metadata, then embed a recipient-specific string invisibly into the PNG. If the image leaks, extract the watermark to identify the source.
-
-```json
-{ "tool": "sanitise", "path": "/path/to/image.png", "override": true }
-```
-```json
-{ "tool": "stego_embed", "path": "/path/to/image.png", "message": "Licensed to: alice@example.com 2026-12-03" }
-```
 
 ---
 
