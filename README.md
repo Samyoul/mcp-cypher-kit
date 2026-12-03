@@ -50,7 +50,7 @@ curl -sfL https://raw.githubusercontent.com/Samyoul/mcp-cypher-kit/master/instal
 
 The script downloads the correct binary for your OS and architecture, verifies the SHA256 checksum, installs it to `~/.local/bin`, and automatically configures any supported AI agents it finds.
 
-Supported agents:
+The installer auto-configures the following agents if detected:
 - Claude Desktop
 - Claude Code
 - Cursor
@@ -58,6 +58,8 @@ Supported agents:
 - Zed
 - VS Code (Continue)
 - Cline
+
+Any other MCP-compatible agent can be configured manually. See [Agent configuration](#agent-configuration) below.
 
 Check the installed version at any time:
 
