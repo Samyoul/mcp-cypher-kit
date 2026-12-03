@@ -1,4 +1,9 @@
-# mcp-cypher-kit
+# MCP Cypher Kit
+
+[![CI](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml)
+[![golangci-lint](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml/badge.svg?label=lint)](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/release/Samyoul/mcp-cypher-kit.svg)](https://github.com/Samyoul/mcp-cypher-kit/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A Go MCP server exposing cryptographic operations to AI assistants. Runs over stdio - drop it into Claude Desktop, Claude Code, Cursor, or any MCP-compatible agent and call crypto primitives inline without leaving your environment.
 
@@ -292,7 +297,7 @@ Extract a message previously embedded with `stego_embed`.
 
 A few examples to show what working with cypher-kit looks like in practice. See [tools/resources/recipes.md](tools/resources/recipes.md) for the full set including multi-tool workflows.
 
-**Verify an incoming webhook signature** (`hmac`)
+### Verify an incoming webhook signature (`hmac`)
 
 ```json
 {
@@ -306,7 +311,7 @@ A few examples to show what working with cypher-kit looks like in practice. See 
 
 Returns `"valid": true` or `"valid": false` via constant-time comparison. The secret never appears in the conversation.
 
-**Verify a JWT against a live JWKS endpoint** (`jwt_verify`)
+### Verify a JWT against a live JWKS endpoint (`jwt_verify`)
 
 ```json
 {
@@ -317,7 +322,7 @@ Returns `"valid": true` or `"valid": false` via constant-time comparison. The se
 }
 ```
 
-**Sign a release artifact and verify it on another machine** (`file_sign` / `file_verify`)
+### Sign a release artifact and verify it on another machine (`file_sign` / `file_verify`)
 
 Signing:
 ```json
@@ -329,7 +334,7 @@ Verification (sidecar carries the hash, signature, and public key -- no extra fi
 { "tool": "file_verify", "path": "/path/to/artifact.tar.gz", "sidecar": true }
 ```
 
-**Watermark an image before distribution** (`sanitise` + `stego_embed`)
+### Watermark an image before distribution (`sanitise` + `stego_embed`)
 
 Sanitise first to strip existing metadata, then embed a recipient-specific string invisibly into the PNG. If the image leaks, extract the watermark to identify the source.
 
