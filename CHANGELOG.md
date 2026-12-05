@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.1.0 — 2026-12-05
+
+### New features
+
+- **`-info` flag** - displays an ASCII art banner with runtime environment details: version, Go runtime, OS/arch, key registry path with per-backend key count, GPG version, SSH agent version and loaded key count, Keychain availability, tool count, and docs link
+- **`-version` flag** - now outputs a clean plain version string only, suitable for scripting and version checks
+- **`uninstall.sh`** - new uninstall script at `scripts/uninstall.sh`; locates the binary, confirms the path, requires typing `YES` to proceed, strips the `mcp-cypher-kit` entry from all detected agent configs with timestamped backups, removes the binary, and separately prompts before deleting the key registry; supports `--dry-run`
+
+### Changes
+
+- `install.sh` and `uninstall.sh` moved into `scripts/`; install one-liner updated accordingly
+- README: added Uninstall section with curl one-liner and `--dry-run` example; added `-info` screenshot
+
+---
+
 ## v1.0.0 — 2026-12-03
 
 Initial release. 20 tools across five areas, exposed as a Model Context Protocol server.

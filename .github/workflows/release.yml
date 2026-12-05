@@ -62,11 +62,18 @@ jobs:
           sha256sum ./* > SHA256SUMS
           cat SHA256SUMS
 
+      - name: Extract release notes from CHANGELOG
+        run: |
+          awk "/^## v${VERSION}/{found=1; next} found && /^## v[0-9]/{exit} found{print}" CHANGELOG.md \
+            | sed '/^---$/d' \
+            > /tmp/RELEASE_NOTES.md
+          cat /tmp/RELEASE_NOTES.md
+
       - name: Create GitHub release
         run: |
           gh release create "v$VERSION" \
             --title "v$VERSION" \
-            --generate-notes \
+            --notes-file /tmp/RELEASE_NOTES.md \
             dist/*
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
