@@ -9,6 +9,8 @@ A Go MCP server that brings cryptographic operations into AI assistants, without
 
 Drop it into Claude Desktop, Claude Code, Cursor, or any MCP-compatible agent and call crypto primitives inline, without leaving your environment and without exposing key material to the AI.
 
+![mcp-cypher-kit -info output](.github/assets/screenshot.png)
+
 ## Security model
 
 Cryptographic tools are only as trustworthy as how they handle your keys. MCP Cypher Kit is built around one principle: **key material never leaves its native backend**.
