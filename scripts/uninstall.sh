@@ -32,6 +32,8 @@ run() {
 
 section() { printf '\n── %s\n' "$1"; }
 
+TIMESTAMP=$(date -u +%Y%m%d-%H%M%S)
+
 # ── stage 1: locate binary ─────────────────────────────────────────────────────
 section "Locating binary"
 
@@ -182,13 +184,13 @@ PYEOF
   for entry in "${DETECTED_AGENTS[@]}"; do
     IFS='|' read -r name config schema <<< "$entry"
     log "Backing up and stripping ${name}..."
-    run cp "$config" "${config}.bak"
+    run cp "$config" "${config}.${TIMESTAMP}.bak"
     case "$schema" in
       mcpServers_object)   run strip_mcpservers_object "$config" ;;
       zed_context_servers) run strip_zed_context_servers "$config" ;;
       mcpServers_array)    run strip_mcpservers_array "$config" ;;
     esac
-    ok "Stripped ${name}  (backup: ${config}.bak)"
+    ok "Stripped ${name}  (backup: ${config}.${TIMESTAMP}.bak)"
   done
 fi
 
