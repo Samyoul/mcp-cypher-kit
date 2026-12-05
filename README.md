@@ -31,6 +31,7 @@ When you sign, verify, encrypt, or decrypt, the operation is delegated to your G
 ## Contents
 
 - [Install](#install)
+  - [Uninstall](#uninstall)
 - [Agent configuration](#agent-configuration)
 - [Recipes](#recipes)
 - [Tools](#tools)
@@ -47,7 +48,7 @@ When you sign, verify, encrypt, or decrypt, the operation is delegated to your G
 ## Install
 
 ```bash
-curl -sfL https://raw.githubusercontent.com/Samyoul/mcp-cypher-kit/master/install.sh | bash
+curl -sfL https://raw.githubusercontent.com/Samyoul/mcp-cypher-kit/master/scripts/install.sh | bash
 ```
 
 The script downloads the correct binary for your OS and architecture, verifies the SHA256 checksum, installs it to `~/.local/bin`, and automatically configures any supported AI agents it finds.
@@ -67,6 +68,20 @@ Check the installed version at any time:
 
 ```bash
 mcp-cypher-kit -version
+```
+
+### Uninstall
+
+```bash
+curl -sfL https://raw.githubusercontent.com/Samyoul/mcp-cypher-kit/master/scripts/uninstall.sh | bash
+```
+
+The script locates the binary, shows you exactly what will be removed, and requires you to type `YES` to proceed. It backs up all agent configs before modifying them and prompts separately before deleting the key registry (`~/.config/mcp-cypher-kit/`).
+
+Use `--dry-run` to preview without making any changes:
+
+```bash
+curl -sfL https://raw.githubusercontent.com/Samyoul/mcp-cypher-kit/master/scripts/uninstall.sh | bash -s -- --dry-run
 ```
 
 ### Build from source
