@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 )
 
 // InspectCerts parses or fetches TLS certificates described by input (a PEM
@@ -193,15 +195,10 @@ func certAdvisoryWarning(cert *x509.Certificate) string {
 	switch cert.PublicKeyAlgorithm {
 	case x509.ECDSA:
 		if key, ok := cert.PublicKey.(*ecdsa.PublicKey); ok {
-			switch key.Curve.Params().Name {
-			case "P-256":
-				return "P-256 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to P-384 or P-521"
-			case "P-384", "P-521":
-				return key.Curve.Params().Name + " is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
-			}
+			return toolhelp.CurveAdvisoryWarning(key.Curve.Params().Name)
 		}
 	case x509.Ed25519:
-		return "Ed25519 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ECDSA P-384 or P-521"
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveEd25519)
 	}
 	return ""
 }

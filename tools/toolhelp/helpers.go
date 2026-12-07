@@ -66,3 +66,27 @@ func EncodeData(b []byte, encoding string) (string, error) {
 		return "", fmt.Errorf("unknown encoding %q: use hex, base64, or omit for raw string", encoding)
 	}
 }
+
+// Canonical curve name constants used by CurveAdvisoryWarning and its callers.
+const (
+	CurveP256    = "P-256"
+	CurveP384    = "P-384"
+	CurveP521    = "P-521"
+	CurveEd25519 = "Ed25519"
+	CurveX25519  = "X25519"
+)
+
+// CurveAdvisoryWarning returns the NSA Dec 2026 advisory warning for a
+// canonical curve name. Use the Curve* constants as input.
+// Returns empty string for unaffected curves.
+func CurveAdvisoryWarning(curve string) string {
+	switch curve {
+	case CurveP256:
+		return CurveP256 + " is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to P-384 or P-521"
+	case CurveEd25519, CurveX25519:
+		return curve + " is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ECDSA P-384 or P-521"
+	case CurveP384, CurveP521:
+		return curve + " is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+	}
+	return ""
+}

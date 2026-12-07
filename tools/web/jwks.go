@@ -7,6 +7,8 @@ import (
 	"fmt"
 
 	"github.com/lestrrat-go/jwx/v3/jwk"
+
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 )
 
 // JWKSKey holds the parsed info for one key from a JWKS endpoint.
@@ -69,15 +71,10 @@ func jwksAdvisoryWarning(raw any) (crv, warning string) {
 	switch k := raw.(type) {
 	case *ecdsa.PublicKey:
 		crv = k.Curve.Params().Name
-		switch crv {
-		case "P-256":
-			warning = "P-256 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to P-384 or P-521"
-		case "P-384", "P-521":
-			warning = crv + " is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
-		}
+		warning = toolhelp.CurveAdvisoryWarning(crv)
 	case ed25519.PublicKey:
-		crv = "Ed25519"
-		warning = "Ed25519 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ECDSA P-384 or P-521"
+		crv = toolhelp.CurveEd25519
+		warning = toolhelp.CurveAdvisoryWarning(crv)
 	}
 	return crv, warning
 }

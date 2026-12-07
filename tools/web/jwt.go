@@ -11,6 +11,8 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/lestrrat-go/jwx/v3/jwt"
+
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
 )
 
 // DecodedJWT is the result of DecodeToken.
@@ -107,11 +109,13 @@ func algAdvisoryWarning(tokenOrAlg string) string {
 	}
 	switch strings.ToUpper(alg) {
 	case "ES256":
-		return "ES256 uses P-256, which is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ES384 or ES512"
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP256)
 	case "EDDSA":
-		return "EdDSA uses Ed25519, which is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ES384 or ES512"
-	case "ES384", "ES512":
-		return alg + " uses a P-384/P-521 curve, accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveEd25519)
+	case "ES384":
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP384)
+	case "ES512":
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP521)
 	}
 	return ""
 }

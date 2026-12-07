@@ -3,6 +3,18 @@ package keybackends
 import (
 	"errors"
 	"fmt"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/Samyoul/mcp-cypher-kit/tools/toolhelp"
+)
+
+// GPG algorithm label constants produced by gpgAlgorithmLabel.
+const (
+	gpgAlgoEd25519  = "ed25519"
+	gpgAlgoECDSA256 = "ecdsa256"
+	gpgAlgoECDSA384 = "ecdsa384"
+	gpgAlgoECDSA521 = "ecdsa521"
 )
 
 var errOpNotSupported = errors.New("operation not supported by this key type")
@@ -34,14 +46,14 @@ type DiscoveredKey struct {
 // string for unaffected algorithms.
 func AdvisoryWarningForAlgorithm(alg string) string {
 	switch alg {
-	case "ssh-ed25519", "ed25519":
-		return "Ed25519 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ECDSA P-384 or P-521"
-	case "ecdsa-sha2-nistp256", "ecdsa256":
-		return "P-256 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to P-384 or P-521"
-	case "ecdsa-sha2-nistp384", "ecdsa384":
-		return "P-384 is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
-	case "ecdsa-sha2-nistp521", "ecdsa521":
-		return "P-521 is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+	case ssh.KeyAlgoED25519, gpgAlgoEd25519:
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveEd25519)
+	case ssh.KeyAlgoECDSA256, gpgAlgoECDSA256:
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP256)
+	case ssh.KeyAlgoECDSA384, gpgAlgoECDSA384:
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP384)
+	case ssh.KeyAlgoECDSA521, gpgAlgoECDSA521:
+		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP521)
 	}
 	return ""
 }
