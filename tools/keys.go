@@ -30,11 +30,19 @@ func handleKeyRegister(_ context.Context, _ *mcp.CallToolRequest, args keyRegist
 	if err != nil {
 		return toolhelp.ErrResult(err.Error())
 	}
-	return toolhelp.TextResult(map[string]any{
+	result := map[string]any{
 		"action": action,
 		"name":   args.Name,
 		"ref":    args.Ref,
-	})
+	}
+	if backend, err := keybackends.AdapterFor(args.Type); err == nil {
+		if ai, ok := backend.(keybackends.AlgorithmInspector); ok {
+			if w := keybackends.AdvisoryWarningForAlgorithm(ai.KeyAlgorithm(args.Ref)); w != "" {
+				result["advisory_warning"] = w
+			}
+		}
+	}
+	return toolhelp.TextResult(result)
 }
 
 type keyRemoveArgs struct {
