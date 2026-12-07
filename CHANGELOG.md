@@ -1,6 +1,34 @@
 # Changelog
 
-## v1.1.0 — 2026-12-05
+## v1.2.0 : 2026-12-07
+
+### NSA December 2026 advisory warnings
+
+Eight tools now surface an `advisory_warning` field when a key or token uses a curve flagged by the NSA's December 2026 advisory. P-256, Ed25519, and X25519 are considered likely classically weakened; P-384 and P-521 are accepted as interim measures. Warnings are informational only, nothing is blocked or refused. Strong warnings recommend migrating to P-384/P-521 or using a hybrid pairing with ML-DSA/ML-KEM; soft notes suggest pairing with ML-DSA/ML-KEM or migrating to pure post-quantum.
+
+Affected tools:
+
+- **`jwt_decode`** and **`jwt_verify`** - ES256 and EdDSA get a strong warning; ES384/ES512 get a soft note; a new `Warning` field is included in `JWTVerifyResult`
+- **`cert_inspect`** - ECDSA certs now include `public_key.curve`; `advisory_warning` added for P-256/Ed25519 (strong) and P-384/P-521 (soft)
+- **`jwks_fetch`** - each key now includes `crv` and `advisory_warning` for affected curves
+- **`key_discover`** - discovered keys include `advisory_warning` via a shared `AdvisoryWarningForAlgorithm` helper covering SSH wire types and GPG algorithm labels
+- **`key_sign`** and **`file_sign`** - result includes `advisory_warning` when the signing key uses a flagged algorithm; resolved via a new `AlgorithmInspector` interface on key backends
+- **`key_register`** - result includes `advisory_warning` if the registered key uses a flagged algorithm; registration is never blocked
+
+### Internals
+
+- `AlgorithmInspector` interface added to `keybackends`: `KeyAlgorithm(ref string) string`; implemented on `envAdapter`, `sshAgentAdapter`, and `gpgAdapter`
+- `keys.Sign()` return signature extended to `([]byte, string, string, error)` to carry the detected algorithm alongside signature and key type
+- Advisory warning string literals replaced with named constants in `toolhelp`: `CurveP256`, `CurveP384`, `CurveP521`, `CurveEd25519`, `CurveX25519`
+- SSH wire type strings in `keybackends` replaced with `ssh.KeyAlgo*` constants from `x/crypto/ssh`
+
+### Known limitations
+
+- FIDO2-backed SSH keys (`sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`) have vulnerable underlying algorithms but non-matching wire type strings, documented false negatives; no false positive risk on hybrid algorithm strings (no standardised hybrid identifiers exist in JWT, SSH, JWKS, or x509 contexts)
+
+---
+
+## v1.1.0 : 2026-12-05
 
 ### New features
 
@@ -15,7 +43,7 @@
 
 ---
 
-## v1.0.0 — 2026-12-03
+## v1.0.0 : 2026-12-03
 
 Initial release. 20 tools across five areas, exposed as a Model Context Protocol server.
 
