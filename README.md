@@ -1,4 +1,4 @@
-# MCP Cypher Kit
+# MCP Cypher Kit 🐸
 
 [![Tests](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/ci.yml)
 [![Lint](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/lint.yml/badge.svg)](https://github.com/Samyoul/mcp-cypher-kit/actions/workflows/lint.yml)
@@ -23,6 +23,8 @@ When you sign, verify, encrypt, or decrypt, the operation is delegated to your G
 - Signing a file with your GPG key works the same way as `git commit -S`, the key stays in gpg-agent
 - HMAC secrets are read from environment variables by name; they never pass through the conversation
 - Constant-time comparison is used for HMAC tag verification, preventing timing attacks
+
+**NSA Dec 2026 advisory warnings:** many tools surface an `advisory_warning` field when a key or token uses a curve flagged by the NSA's December 2026 advisory. P-256, Ed25519, and X25519 are considered likely classically weakened; P-384 and P-521 are accepted as interim measures. Warnings are informational only -- nothing is blocked or refused. Affected tools: `jwt_decode`, `jwt_verify`, `cert_inspect`, `jwks_fetch`, `key_discover`, `key_register`, `key_sign`, `file_sign`.
 
 **Verified installs:** the installation script downloads a SHA256 checksum alongside the binary and verifies it before writing anything to disk. Releases are built reproducibly via GitHub Actions and all artifacts are published with checksums.
 
@@ -227,7 +229,7 @@ Inspect an X.509 certificate.
 
 - `cert`: PEM string, `hostname:port` (fetches live TLS cert), or a URL
 
-A single certificate returns a flat map. A PEM chain returns `chain_length` and a `certs` array.
+A single certificate returns a flat map. A PEM chain returns `chain_length` and a `certs` array. ECDSA certs include `public_key.curve`; an `advisory_warning` field is added for P-256, Ed25519 (strong), and P-384/P-521 (soft note).
 
 #### `jwks_fetch`
 
@@ -235,15 +237,17 @@ Fetch a JWKS endpoint and return all public keys with metadata and PEM-encoded k
 
 - `url`: the JWKS endpoint URL
 
+Each key includes `crv` (curve name) and `advisory_warning` for curves affected by the NSA Dec 2026 advisory.
+
 #### `jwt_decode`
 
-Decode a JWT without verifying the signature. Returns header, payload, and raw base64url parts. Timestamps (`iat`, `exp`) are annotated with human-readable equivalents and an `expired` flag. Warns on `alg: none`.
+Decode a JWT without verifying the signature. Returns header, payload, and raw base64url parts. Timestamps (`iat`, `exp`) are annotated with human-readable equivalents and an `expired` flag. Warns on `alg: none`. Sets `warning` for NSA-flagged algorithms (ES256, EdDSA -- strong; ES384, ES512 -- soft note).
 
 - `token`: raw JWT string
 
 #### `jwt_verify`
 
-Verify a JWT signature. Validates signature, `exp`, `nbf`, and `iss` (if `issuer` provided).
+Verify a JWT signature. Validates signature, `exp`, `nbf`, and `iss` (if `issuer` provided). Sets `warning` for NSA-flagged algorithms.
 
 - `token`: raw JWT string
 - `jwks_url` OR `public_key_pem`: exactly one is required
@@ -266,6 +270,7 @@ Auto-discover keys from GPG keyring, SSH agent, and macOS Keychain. Returns disc
 - `gpg.git_identity: true`: UID contains `git config user.email`
 - `ssh.identity_files`: SSH agent keys matched against `~/.ssh/config` IdentityFile entries
 - `expired: true`: key is past its expiry date
+- `advisory_warning`: set for keys using NSA-flagged algorithms
 
 **GPG passphrase preflight:** before signing, the GPG backend checks whether the key has a passphrase and whether gpg-agent has it cached. Returns a clear error rather than a cryptic batch-mode failure.
 
@@ -276,6 +281,8 @@ Register a named key reference.
 - `name`: friendly name
 - `backend`: `gpg`, `ssh`, `keychain`, or `env`
 - `ref`: key identifier - GPG fingerprint, SSH key comment, Keychain label, or env var name
+
+Returns `advisory_warning` if the registered key uses an NSA-flagged algorithm. Registration is never blocked.
 
 #### `key_list`
 
@@ -298,6 +305,8 @@ Sign data using a registered key. Delegates to the native backend handler.
 - `name`: registered key name
 - `data`: data to sign
 - `input_encoding` / `output_encoding`: `raw`, `hex`, `base64`
+
+Returns `advisory_warning` if the key uses an NSA-flagged algorithm.
 
 #### `key_verify`
 
@@ -330,7 +339,7 @@ Hash a file and sign the digest with a registered key in a single call.
 - `hash_algorithm` (optional): `sha256` (default), `sha512`, `keccak256`, `blake2b256`
 - `sidecar` (optional bool): write a `.sig.yaml` file alongside the input containing the hash, signature, and exported public key
 
-Returns `hash` (hex), `signature` (hex), `hash_algorithm`, and `key_type`.
+Returns `hash` (hex), `signature` (hex), `hash_algorithm`, `key_type`, and `advisory_warning` if the key uses an NSA-flagged algorithm.
 
 #### `file_verify`
 
