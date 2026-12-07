@@ -108,10 +108,11 @@ func (s *sshAgentAdapter) Discover() ([]DiscoveredKey, error) {
 			ref = ssh.FingerprintSHA256(key)
 		}
 		keys = append(keys, DiscoveredKey{
-			Type:        "ssh-agent",
-			Ref:         ref,
-			Algorithm:   key.Type(),
-			Description: fmt.Sprintf("%s %s", key.Type(), ssh.FingerprintSHA256(key)),
+			Type:            "ssh-agent",
+			Ref:             ref,
+			Algorithm:       key.Type(),
+			Description:     fmt.Sprintf("%s %s", key.Type(), ssh.FingerprintSHA256(key)),
+			AdvisoryWarning: AdvisoryWarningForAlgorithm(key.Type()),
 		})
 	}
 	return keys, nil

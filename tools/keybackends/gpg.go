@@ -217,11 +217,12 @@ func (g *gpgAdapter) Discover() ([]DiscoveredKey, error) {
 		case "uid":
 			if currentFP != "" {
 				keys = append(keys, DiscoveredKey{
-					Type:        "gpg",
-					Ref:         currentFP,
-					Description: parts[9],
-					Algorithm:   currentAlgorithm,
-					Expiry:      currentExpiry,
+					Type:            "gpg",
+					Ref:             currentFP,
+					Description:     parts[9],
+					Algorithm:       currentAlgorithm,
+					Expiry:          currentExpiry,
+					AdvisoryWarning: AdvisoryWarningForAlgorithm(currentAlgorithm),
 				})
 				currentFP = "" // one entry per key using the primary UID
 			}

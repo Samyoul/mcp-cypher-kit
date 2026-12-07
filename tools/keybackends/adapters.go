@@ -18,14 +18,32 @@ type Adapter interface {
 
 // DiscoveredKey is a key found during auto-discovery.
 type DiscoveredKey struct {
-	Type        string          `json:"type"`
-	Ref         string          `json:"ref"`
-	Description string          `json:"description,omitempty"`
-	Algorithm   string          `json:"algorithm,omitempty"` // e.g. rsa4096, ed25519, ssh-ed25519
-	Expiry      string          `json:"expiry,omitempty"`    // RFC3339 date, or empty if no expiry
-	Expired     bool            `json:"expired,omitempty"`
-	GPG         *GPGAnnotations `json:"gpg,omitempty"`
-	SSH         *SSHAnnotations `json:"ssh,omitempty"`
+	Type            string          `json:"type"`
+	Ref             string          `json:"ref"`
+	Description     string          `json:"description,omitempty"`
+	Algorithm       string          `json:"algorithm,omitempty"` // e.g. rsa4096, ed25519, ssh-ed25519
+	Expiry          string          `json:"expiry,omitempty"`    // RFC3339 date, or empty if no expiry
+	Expired         bool            `json:"expired,omitempty"`
+	AdvisoryWarning string          `json:"advisory_warning,omitempty"`
+	GPG             *GPGAnnotations `json:"gpg,omitempty"`
+	SSH             *SSHAnnotations `json:"ssh,omitempty"`
+}
+
+// AdvisoryWarningForAlgorithm returns the NSA Dec 2026 advisory warning for a
+// key algorithm string as reported by the SSH agent or GPG. Returns empty
+// string for unaffected algorithms.
+func AdvisoryWarningForAlgorithm(alg string) string {
+	switch alg {
+	case "ssh-ed25519", "ed25519":
+		return "Ed25519 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ECDSA P-384 or P-521"
+	case "ecdsa-sha2-nistp256", "ecdsa256":
+		return "P-256 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to P-384 or P-521"
+	case "ecdsa-sha2-nistp384", "ecdsa384":
+		return "P-384 is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+	case "ecdsa-sha2-nistp521", "ecdsa521":
+		return "P-521 is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+	}
+	return ""
 }
 
 // GPGAnnotations holds GPG-specific metadata for a discovered key.
