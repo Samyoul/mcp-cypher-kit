@@ -24,7 +24,7 @@ When you sign, verify, encrypt, or decrypt, the operation is delegated to your G
 - HMAC secrets are read from environment variables by name; they never pass through the conversation
 - Constant-time comparison is used for HMAC tag verification, preventing timing attacks
 
-**NSA Dec 2026 advisory warnings:** many tools surface an `advisory_warning` field when a key or token uses a curve flagged by the NSA's December 2026 advisory. P-256, Ed25519, and X25519 are considered likely classically weakened; P-384 and P-521 are accepted as interim measures. Warnings are informational only -- nothing is blocked or refused. Affected tools: `jwt_decode`, `jwt_verify`, `cert_inspect`, `jwks_fetch`, `key_discover`, `key_register`, `key_sign`, `file_sign`.
+**NSA Dec 2026 advisory warnings:** many tools surface an `advisory_warning` field when a key or token uses a curve flagged by the NSA's December 2026 advisory. P-256, Ed25519, and X25519 are considered likely classically weakened; P-384 and P-521 are accepted as interim measures. Warnings are informational only, nothing is blocked or refused. Affected tools: `jwt_decode`, `jwt_verify`, `cert_inspect`, `jwks_fetch`, `key_discover`, `key_register`, `key_sign`, `file_sign`.
 
 **Verified installs:** the installation script downloads a SHA256 checksum alongside the binary and verifies it before writing anything to disk. Releases are built reproducibly via GitHub Actions and all artifacts are published with checksums.
 
@@ -33,6 +33,7 @@ When you sign, verify, encrypt, or decrypt, the operation is delegated to your G
 ## Contents
 
 - [Install](#install)
+  - [Upgrade](#upgrade)
   - [Uninstall](#uninstall)
 - [Agent configuration](#agent-configuration)
 - [Recipes](#recipes)
@@ -71,6 +72,14 @@ Check the installed version at any time:
 ```bash
 mcp-cypher-kit -version
 ```
+
+### Upgrade
+
+```bash
+curl -sfL https://raw.githubusercontent.com/Samyoul/mcp-cypher-kit/master/scripts/install.sh | bash -s -- --upgrade
+```
+
+Replaces the binary with the latest release and leaves all agent configs untouched.
 
 ### Uninstall
 
@@ -241,7 +250,7 @@ Each key includes `crv` (curve name) and `advisory_warning` for curves affected 
 
 #### `jwt_decode`
 
-Decode a JWT without verifying the signature. Returns header, payload, and raw base64url parts. Timestamps (`iat`, `exp`) are annotated with human-readable equivalents and an `expired` flag. Warns on `alg: none`. Sets `warning` for NSA-flagged algorithms (ES256, EdDSA -- strong; ES384, ES512 -- soft note).
+Decode a JWT without verifying the signature. Returns header, payload, and raw base64url parts. Timestamps (`iat`, `exp`) are annotated with human-readable equivalents and an `expired` flag. Warns on `alg: none`. Sets `warning` for NSA-flagged algorithms (ES256, EdDSA = strong; ES384, ES512 = soft note).
 
 - `token`: raw JWT string
 
