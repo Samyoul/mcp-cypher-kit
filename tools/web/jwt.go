@@ -79,18 +79,49 @@ func DecodeToken(tokenStr string) (*DecodedJWT, error) {
 		Signature: parts[2],
 	}
 
-	if alg, ok := header["alg"].(string); ok && strings.EqualFold(alg, "none") {
-		result.Warning = "alg is 'none' -- this token has no cryptographic signature"
+	if alg, ok := header["alg"].(string); ok {
+		result.Warning = algAdvisoryWarning(alg)
+		if result.Warning == "" && strings.EqualFold(alg, "none") {
+			result.Warning = "alg is 'none' -- this token has no cryptographic signature"
+		}
 	}
 
 	return result, nil
 }
 
+// algAdvisoryWarning returns a warning string for JWT algorithms affected by
+// the NSA December 2024 advisory. Returns empty string for unaffected algorithms.
+func algAdvisoryWarning(tokenOrAlg string) string {
+	alg := tokenOrAlg
+	// if passed a full token, extract the alg from the header
+	if strings.Contains(tokenOrAlg, ".") {
+		parts := strings.Split(strings.TrimSpace(tokenOrAlg), ".")
+		if len(parts) == 3 {
+			if b, err := base64.RawURLEncoding.DecodeString(parts[0]); err == nil {
+				var h struct{ Alg string `json:"alg"` }
+				if json.Unmarshal(b, &h) == nil {
+					alg = h.Alg
+				}
+			}
+		}
+	}
+	switch strings.ToUpper(alg) {
+	case "ES256":
+		return "ES256 uses P-256, which is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ES384 or ES512"
+	case "EDDSA":
+		return "EdDSA uses Ed25519, which is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ES384 or ES512"
+	case "ES384", "ES512":
+		return alg + " uses a P-384/P-521 curve, accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+	}
+	return ""
+}
+
 // JWTVerifyResult is the result of VerifyToken.
 type JWTVerifyResult struct {
-	Valid   bool           `json:"valid"`
-	Claims  map[string]any `json:"claims,omitempty"`
-	Error   string         `json:"error,omitempty"`
+	Valid    bool           `json:"valid"`
+	Claims   map[string]any `json:"claims,omitempty"`
+	Error    string         `json:"error,omitempty"`
+	Warning  string         `json:"warning,omitempty"`
 }
 
 // VerifyToken verifies a JWT signature and returns claims. Returns a Go error
@@ -148,7 +179,9 @@ func VerifyToken(ctx context.Context, token, jwksURL, publicKeyPEM, issuer strin
 		claims["nbf_human"] = nbf.UTC().Format(time.RFC3339)
 	}
 
-	return &JWTVerifyResult{Valid: true, Claims: claims}, nil
+	result := &JWTVerifyResult{Valid: true, Claims: claims}
+	result.Warning = algAdvisoryWarning(token)
+	return result, nil
 }
 
 func algFromHeader(tokenStr string) (jwa.SignatureAlgorithm, error) {
