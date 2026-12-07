@@ -354,6 +354,20 @@ func gpgConfDefaultKey() string {
 	return ""
 }
 
+func (g *gpgAdapter) KeyAlgorithm(ref string) string {
+	out, err := exec.Command("gpg", "--list-secret-keys", "--with-colons", ref).Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		parts := strings.Split(line, ":")
+		if len(parts) >= 4 && parts[0] == "sec" {
+			return gpgAlgorithmLabel(parts[3], parts[2])
+		}
+	}
+	return ""
+}
+
 func (g *gpgAdapter) ExportPublicKey(ref string) (string, string, error) {
 	out, err := exec.Command("gpg", "--armor", "--export", ref).Output()
 	if err != nil {

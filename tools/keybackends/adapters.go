@@ -42,17 +42,17 @@ type DiscoveredKey struct {
 }
 
 // AdvisoryWarningForAlgorithm returns the NSA Dec 2026 advisory warning for a
-// key algorithm string as reported by the SSH agent or GPG. Returns empty
-// string for unaffected algorithms.
+// key algorithm string as reported by the SSH agent, GPG, or Go crypto (curve
+// names). Returns empty string for unaffected algorithms.
 func AdvisoryWarningForAlgorithm(alg string) string {
 	switch alg {
-	case ssh.KeyAlgoED25519, gpgAlgoEd25519:
+	case ssh.KeyAlgoED25519, gpgAlgoEd25519, toolhelp.CurveEd25519:
 		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveEd25519)
-	case ssh.KeyAlgoECDSA256, gpgAlgoECDSA256:
+	case ssh.KeyAlgoECDSA256, gpgAlgoECDSA256, toolhelp.CurveP256:
 		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP256)
-	case ssh.KeyAlgoECDSA384, gpgAlgoECDSA384:
+	case ssh.KeyAlgoECDSA384, gpgAlgoECDSA384, toolhelp.CurveP384:
 		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP384)
-	case ssh.KeyAlgoECDSA521, gpgAlgoECDSA521:
+	case ssh.KeyAlgoECDSA521, gpgAlgoECDSA521, toolhelp.CurveP521:
 		return toolhelp.CurveAdvisoryWarning(toolhelp.CurveP521)
 	}
 	return ""
@@ -80,6 +80,13 @@ type Discoverer interface {
 // enrich their own discovered keys with additional metadata after discovery.
 type Annotator interface {
 	Annotate(keys []DiscoveredKey)
+}
+
+// AlgorithmInspector is an optional extension of Adapter for key types that
+// can report the specific algorithm of a key by its ref (e.g. "ssh-ed25519",
+// "ecdsa-sha2-nistp256", "ed25519"). Returns empty string if unknown.
+type AlgorithmInspector interface {
+	KeyAlgorithm(ref string) string
 }
 
 // Exporter is an optional extension of Adapter for key types that can export

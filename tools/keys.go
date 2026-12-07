@@ -131,14 +131,18 @@ func handleKeySign(_ context.Context, _ *mcp.CallToolRequest, args keySignArgs) 
 	if err != nil {
 		return toolhelp.ErrResult(fmt.Sprintf("invalid data: %v", err))
 	}
-	sig, keyType, err := keys.Sign(args.KeyName, data)
+	sig, keyType, algorithm, err := keys.Sign(args.KeyName, data)
 	if err != nil {
 		return toolhelp.ErrResult(err.Error())
 	}
-	return toolhelp.TextResult(map[string]any{
+	result := map[string]any{
 		"signature": hex.EncodeToString(sig),
 		"key_type":  keyType,
-	})
+	}
+	if w := keybackends.AdvisoryWarningForAlgorithm(algorithm); w != "" {
+		result["advisory_warning"] = w
+	}
+	return toolhelp.TextResult(result)
 }
 
 type keyVerifyArgs struct {
@@ -291,7 +295,7 @@ func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs
 		return toolhelp.ErrResult(err.Error())
 	}
 
-	sig, keyType, err := keys.Sign(args.KeyName, digest)
+	sig, keyType, algorithm, err := keys.Sign(args.KeyName, digest)
 	if err != nil {
 		return toolhelp.ErrResult(err.Error())
 	}
@@ -302,6 +306,9 @@ func handleFileSign(_ context.Context, _ *mcp.CallToolRequest, args fileSignArgs
 		"hash":           hex.EncodeToString(digest),
 		"signature":      hex.EncodeToString(sig),
 		"key_type":       keyType,
+	}
+	if w := keybackends.AdvisoryWarningForAlgorithm(algorithm); w != "" {
+		result["advisory_warning"] = w
 	}
 
 	if args.Sidecar {

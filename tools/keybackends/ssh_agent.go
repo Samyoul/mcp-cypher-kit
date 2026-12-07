@@ -228,6 +228,19 @@ func (s *sshAgentAdapter) ExportPublicKey(ref string) (string, string, error) {
 	return string(pem.EncodeToMemory(block)), "pem", nil
 }
 
+func (s *sshAgentAdapter) KeyAlgorithm(ref string) string {
+	ag, close, err := s.dial()
+	if err != nil {
+		return ""
+	}
+	defer close()
+	key, err := s.findKey(ag, ref)
+	if err != nil {
+		return ""
+	}
+	return key.Type()
+}
+
 func (s *sshAgentAdapter) Encrypt(_ string, _ []byte) ([]byte, error) {
 	return nil, errOpNotSupported
 }

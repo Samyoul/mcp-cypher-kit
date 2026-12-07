@@ -60,7 +60,7 @@ func TestKeySign_Valid(t *testing.T) {
 	withTempRegistry(t)
 	mustRegisterEnvKey(t, "my-key", "MY_ECDSA_KEY", pemECDSAPrivateKey(t))
 
-	sig, keyType, err := Sign("my-key", []byte("hello"))
+	sig, keyType, _, err := Sign("my-key", []byte("hello"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestKeySign_Verify_Roundtrip(t *testing.T) {
 
 	data := []byte("hello world")
 
-	sig, _, err := Sign("my-key", data)
+	sig, _, _, err := Sign("my-key", data)
 	if err != nil {
 		t.Fatalf("sign unexpected error: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestKeyEncrypt_Decrypt_Roundtrip(t *testing.T) {
 func TestKeySign_KeyNotFound(t *testing.T) {
 	withTempRegistry(t)
 
-	_, _, err := Sign("nonexistent", []byte("data"))
+	_, _, _, err := Sign("nonexistent", []byte("data"))
 	if err == nil {
 		t.Error("expected error for missing key")
 	}

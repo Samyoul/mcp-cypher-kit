@@ -173,6 +173,20 @@ func (e *envAdapter) ExportPublicKey(ref string) (string, string, error) {
 	return string(pem.EncodeToMemory(block)), "pem", nil
 }
 
+func (e *envAdapter) KeyAlgorithm(ref string) string {
+	priv, err := e.loadPrivateKey(ref)
+	if err != nil {
+		return ""
+	}
+	if ecKey, ok := priv.(*ecdsa.PrivateKey); ok {
+		return ecKey.Curve.Params().Name
+	}
+	if _, ok := priv.(ed25519.PrivateKey); ok {
+		return "Ed25519"
+	}
+	return ""
+}
+
 func (e *envAdapter) Encrypt(ref string, plaintext []byte) ([]byte, error) {
 	pub, err := e.loadPublicKey(ref)
 	if err != nil {

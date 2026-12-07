@@ -22,17 +22,23 @@ func resolveAdapter(name string) (keybackends.Adapter, Entry, error) {
 	return backend, entry, nil
 }
 
-// Sign signs data with the named registered key. Returns the signature bytes and key type.
-func Sign(keyName string, data []byte) ([]byte, string, error) {
+// Sign signs data with the named registered key. Returns the signature bytes,
+// key type, and algorithm string (e.g. "ssh-ed25519", "P-256", "ed25519").
+// Algorithm is empty if the backend does not implement AlgorithmInspector.
+func Sign(keyName string, data []byte) ([]byte, string, string, error) {
 	backend, entry, err := resolveAdapter(keyName)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	sig, err := backend.Sign(entry.Ref, data)
 	if err != nil {
-		return nil, "", fmt.Errorf("sign failed: %v", err)
+		return nil, "", "", fmt.Errorf("sign failed: %v", err)
 	}
-	return sig, entry.Type, nil
+	var algorithm string
+	if ai, ok := backend.(keybackends.AlgorithmInspector); ok {
+		algorithm = ai.KeyAlgorithm(entry.Ref)
+	}
+	return sig, entry.Type, algorithm, nil
 }
 
 // Verify checks a signature against the named registered key.
