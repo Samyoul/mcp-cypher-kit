@@ -82,11 +82,11 @@ const (
 func CurveAdvisoryWarning(curve string) string {
 	switch curve {
 	case CurveP256:
-		return CurveP256 + " is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to P-384 or P-521"
+		return CurveP256 + " is flagged as likely weakened per NSA Dec 2026 advisory; migrate to P-384/P-521 or use a hybrid pairing with ML-DSA/ML-KEM"
 	case CurveEd25519, CurveX25519:
-		return curve + " is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ECDSA P-384 or P-521"
+		return curve + " is flagged as likely weakened per NSA Dec 2026 advisory; migrate to ECDSA P-384/P-521 or use a hybrid pairing with ML-DSA/ML-KEM"
 	case CurveP384, CurveP521:
-		return curve + " is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+		return curve + " is accepted as an interim measure per NSA Dec 2026 advisory; consider a hybrid pairing with ML-DSA/ML-KEM or migrating to pure post-quantum"
 	}
 	return ""
 }
