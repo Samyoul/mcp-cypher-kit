@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
@@ -142,7 +143,7 @@ func describeCert(cert *x509.Certificate) map[string]any {
 
 	pubKeyInfo, pubKeyPEM := describePublicKey(cert)
 
-	return map[string]any{
+	result := map[string]any{
 		"subject":             cert.Subject.String(),
 		"issuer":              cert.Issuer.String(),
 		"serial":              colonSeparated(fmt.Sprintf("%x", cert.SerialNumber)),
@@ -161,6 +162,10 @@ func describeCert(cert *x509.Certificate) map[string]any {
 		"fingerprint_sha1":    fingerprintSHA1,
 		"fingerprint_sha256":  fingerprintSHA256,
 	}
+	if w := certAdvisoryWarning(cert); w != "" {
+		result["advisory_warning"] = w
+	}
+	return result
 }
 
 func describePublicKey(cert *x509.Certificate) (map[string]any, string) {
@@ -169,6 +174,9 @@ func describePublicKey(cert *x509.Certificate) (map[string]any, string) {
 	switch cert.PublicKeyAlgorithm {
 	case x509.ECDSA:
 		info["algorithm"] = "ECDSA"
+		if key, ok := cert.PublicKey.(*ecdsa.PublicKey); ok {
+			info["curve"] = key.Curve.Params().Name
+		}
 	case x509.RSA:
 		info["algorithm"] = "RSA"
 	case x509.Ed25519:
@@ -179,6 +187,23 @@ func describePublicKey(cert *x509.Certificate) (map[string]any, string) {
 
 	pemStr, _ := marshalPublicKey(cert.PublicKey)
 	return info, pemStr
+}
+
+func certAdvisoryWarning(cert *x509.Certificate) string {
+	switch cert.PublicKeyAlgorithm {
+	case x509.ECDSA:
+		if key, ok := cert.PublicKey.(*ecdsa.PublicKey); ok {
+			switch key.Curve.Params().Name {
+			case "P-256":
+				return "P-256 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to P-384 or P-521"
+			case "P-384", "P-521":
+				return key.Curve.Params().Name + " is accepted as an interim measure per NSA Dec 2026 advisory; long-term destination is post-quantum cryptography"
+			}
+		}
+	case x509.Ed25519:
+		return "Ed25519 is flagged as likely weakened per NSA Dec 2026 advisory; consider migrating to ECDSA P-384 or P-521"
+	}
+	return ""
 }
 
 func colonSeparated(s string) string {
