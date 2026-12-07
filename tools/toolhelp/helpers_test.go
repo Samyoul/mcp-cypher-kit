@@ -205,3 +205,75 @@ func TestTextResult_ContainsJSON(t *testing.T) {
 		t.Errorf("expected JSON output, got: %s", text)
 	}
 }
+
+// --- CurveAdvisoryWarning ---
+
+func TestCurveAdvisoryWarning_KnownVulnerable_HaveStrongWarning(t *testing.T) {
+	for _, curve := range []string{CurveP256, CurveEd25519, CurveX25519} {
+		got := CurveAdvisoryWarning(curve)
+		if got == "" {
+			t.Errorf("curve %q: expected strong warning, got empty", curve)
+		}
+		if !strings.Contains(got, "flagged") {
+			t.Errorf("curve %q: strong warning should contain 'flagged', got %q", curve, got)
+		}
+		if !strings.Contains(got, "ML-") {
+			t.Errorf("curve %q: strong warning should mention ML-DSA/ML-KEM, got %q", curve, got)
+		}
+	}
+}
+
+func TestCurveAdvisoryWarning_Interim_HaveSoftNote(t *testing.T) {
+	for _, curve := range []string{CurveP384, CurveP521} {
+		got := CurveAdvisoryWarning(curve)
+		if got == "" {
+			t.Errorf("curve %q: expected soft note, got empty", curve)
+		}
+		if !strings.Contains(got, "interim") {
+			t.Errorf("curve %q: soft note should contain 'interim', got %q", curve, got)
+		}
+		if !strings.Contains(got, "ML-") {
+			t.Errorf("curve %q: soft note should mention ML-DSA/ML-KEM, got %q", curve, got)
+		}
+	}
+}
+
+func TestCurveAdvisoryWarning_TierNotCrossed(t *testing.T) {
+	// Strong-tier curves must not get the soft-tier wording and vice versa.
+	for _, curve := range []string{CurveP256, CurveEd25519, CurveX25519} {
+		got := CurveAdvisoryWarning(curve)
+		if strings.Contains(got, "interim") {
+			t.Errorf("strong curve %q should not say 'interim', got %q", curve, got)
+		}
+	}
+	for _, curve := range []string{CurveP384, CurveP521} {
+		got := CurveAdvisoryWarning(curve)
+		if strings.Contains(got, "flagged") {
+			t.Errorf("soft curve %q should not say 'flagged', got %q", curve, got)
+		}
+	}
+}
+
+func TestCurveAdvisoryWarning_Unaffected_Empty(t *testing.T) {
+	// None of these must produce a warning -- false positive check.
+	unaffected := []string{
+		"",             // empty
+		"p-256",        // lowercase -- case-sensitive by design
+		"ed25519",      // lowercase (GPG label, not canonical name)
+		"x25519",       // lowercase
+		"P-256K",       // secp256k1, NOT P-256
+		"P-256 ",       // trailing space
+		" P-256",       // leading space
+		"secp256r1",    // OpenSSL alias for P-256, not Go's canonical name
+		"prime256v1",   // Another OpenSSL alias
+		"RSA",
+		"X25519-hybrid",
+		"Ed25519-ML-DSA", // hypothetical composite name
+	}
+	for _, curve := range unaffected {
+		got := CurveAdvisoryWarning(curve)
+		if got != "" {
+			t.Errorf("curve %q: expected empty (no warning), got %q", curve, got)
+		}
+	}
+}

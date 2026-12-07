@@ -316,3 +316,106 @@ func TestEnvBackend_Encrypt_UnsupportedKeyType(t *testing.T) {
 		t.Error("expected error when encrypting with ECDSA key")
 	}
 }
+
+// --- KeyAlgorithm ---
+
+func pemECDSAPrivateKeyP384(t *testing.T) string {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa p384 key: %v", err)
+	}
+	der, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		t.Fatalf("marshal ecdsa p384 key: %v", err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}))
+}
+
+func pemECDSAPrivateKeyP521(t *testing.T) string {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate ecdsa p521 key: %v", err)
+	}
+	der, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		t.Fatalf("marshal ecdsa p521 key: %v", err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}))
+}
+
+func TestEnvAdapter_KeyAlgorithm_P256(t *testing.T) {
+	t.Setenv("TEST_ALGO_P256", pemECDSAPrivateKey(t))
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("TEST_ALGO_P256")
+	if alg != "P-256" {
+		t.Errorf("expected P-256, got %q", alg)
+	}
+}
+
+func TestEnvAdapter_KeyAlgorithm_P384(t *testing.T) {
+	t.Setenv("TEST_ALGO_P384", pemECDSAPrivateKeyP384(t))
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("TEST_ALGO_P384")
+	if alg != "P-384" {
+		t.Errorf("expected P-384, got %q", alg)
+	}
+}
+
+func TestEnvAdapter_KeyAlgorithm_P521(t *testing.T) {
+	t.Setenv("TEST_ALGO_P521", pemECDSAPrivateKeyP521(t))
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("TEST_ALGO_P521")
+	if alg != "P-521" {
+		t.Errorf("expected P-521, got %q", alg)
+	}
+}
+
+func TestEnvAdapter_KeyAlgorithm_Ed25519(t *testing.T) {
+	t.Setenv("TEST_ALGO_ED25519", pemEd25519PrivateKey(t))
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("TEST_ALGO_ED25519")
+	if alg != "Ed25519" {
+		t.Errorf("expected Ed25519, got %q", alg)
+	}
+}
+
+func TestEnvAdapter_KeyAlgorithm_RSA_ReturnsEmpty(t *testing.T) {
+	// RSA is unaffected -- KeyAlgorithm should return "" so no warning is emitted.
+	t.Setenv("TEST_ALGO_RSA", pemRSAPrivateKey(t))
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("TEST_ALGO_RSA")
+	if alg != "" {
+		t.Errorf("RSA should return empty algorithm string, got %q", alg)
+	}
+}
+
+func TestEnvAdapter_KeyAlgorithm_EnvNotSet_ReturnsEmpty(t *testing.T) {
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("NONEXISTENT_ENV_VAR_FOR_ALGO_XYZ")
+	if alg != "" {
+		t.Errorf("unset env var should return empty algorithm, got %q", alg)
+	}
+}
+
+func TestEnvAdapter_KeyAlgorithm_P256_ProducesAdvisoryWarning(t *testing.T) {
+	// End-to-end: P-256 key → KeyAlgorithm → AdvisoryWarningForAlgorithm → non-empty warning.
+	t.Setenv("TEST_ALGO_WARN_P256", pemECDSAPrivateKey(t))
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("TEST_ALGO_WARN_P256")
+	warn := AdvisoryWarningForAlgorithm(alg)
+	if warn == "" {
+		t.Errorf("P-256 key should produce advisory warning, got empty (alg=%q)", alg)
+	}
+}
+
+func TestEnvAdapter_KeyAlgorithm_RSA_ProducesNoAdvisoryWarning(t *testing.T) {
+	t.Setenv("TEST_ALGO_WARN_RSA", pemRSAPrivateKey(t))
+	b := &envAdapter{}
+	alg := b.KeyAlgorithm("TEST_ALGO_WARN_RSA")
+	warn := AdvisoryWarningForAlgorithm(alg)
+	if warn != "" {
+		t.Errorf("RSA key should produce no advisory warning, got %q", warn)
+	}
+}

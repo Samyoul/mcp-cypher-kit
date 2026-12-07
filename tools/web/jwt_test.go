@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"strings"
 	"testing"
 	"time"
 
@@ -334,5 +335,144 @@ func TestVerifyToken_InvalidJWKSUrl(t *testing.T) {
 	_, err := VerifyToken(ctx, tokenStr, "http://localhost:0/jwks", "", "")
 	if err == nil {
 		t.Error("expected error for unreachable JWKS URL")
+	}
+}
+
+// --- advisory warning via DecodeToken ---
+
+func TestDecodeToken_ES256_ProducesAdvisoryWarning(t *testing.T) {
+	token := makeUnsignedJWT(map[string]any{"alg": "ES256"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning == "" {
+		t.Error("expected advisory warning for ES256 token")
+	}
+	if !strings.Contains(result.Warning, "P-256") {
+		t.Errorf("ES256 warning should mention P-256, got %q", result.Warning)
+	}
+	if !strings.Contains(result.Warning, "ML-") {
+		t.Errorf("ES256 warning should mention ML-DSA/ML-KEM after update, got %q", result.Warning)
+	}
+}
+
+func TestDecodeToken_ES256LowerCase_ProducesAdvisoryWarning(t *testing.T) {
+	// algAdvisoryWarning uses strings.ToUpper, so "es256" should still trigger.
+	token := makeUnsignedJWT(map[string]any{"alg": "es256"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning == "" {
+		t.Error("expected advisory warning for lowercase es256 (case-insensitive match)")
+	}
+}
+
+func TestDecodeToken_ES256K_NoAdvisoryWarning(t *testing.T) {
+	// ES256K uses secp256k1 (Bitcoin's curve) -- NOT P-256. Must not produce a P-256 warning.
+	token := makeUnsignedJWT(map[string]any{"alg": "ES256K"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning != "" {
+		t.Errorf("ES256K (secp256k1) should not trigger advisory warning, got %q", result.Warning)
+	}
+}
+
+func TestDecodeToken_RS256_NoWarning(t *testing.T) {
+	token := makeUnsignedJWT(map[string]any{"alg": "RS256"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning != "" {
+		t.Errorf("RS256 should not trigger advisory warning, got %q", result.Warning)
+	}
+}
+
+func TestDecodeToken_EdDSA_ProducesAdvisoryWarning(t *testing.T) {
+	token := makeUnsignedJWT(map[string]any{"alg": "EdDSA"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning == "" {
+		t.Error("expected advisory warning for EdDSA token")
+	}
+	if !strings.Contains(result.Warning, "Ed25519") {
+		t.Errorf("EdDSA warning should mention Ed25519, got %q", result.Warning)
+	}
+}
+
+func TestDecodeToken_ES384_SoftNote(t *testing.T) {
+	token := makeUnsignedJWT(map[string]any{"alg": "ES384"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning == "" {
+		t.Error("expected soft advisory note for ES384")
+	}
+	if !strings.Contains(result.Warning, "interim") {
+		t.Errorf("ES384 is interim, warning should contain 'interim', got %q", result.Warning)
+	}
+	if strings.Contains(result.Warning, "flagged") {
+		t.Errorf("ES384 should not get strong ('flagged') warning, got %q", result.Warning)
+	}
+}
+
+func TestDecodeToken_ES512_SoftNote(t *testing.T) {
+	token := makeUnsignedJWT(map[string]any{"alg": "ES512"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning == "" {
+		t.Error("expected soft advisory note for ES512")
+	}
+	if !strings.Contains(result.Warning, "interim") {
+		t.Errorf("ES512 is interim, warning should contain 'interim', got %q", result.Warning)
+	}
+}
+
+func TestDecodeToken_AlgNone_UsesNoneWarning_NotAdvisory(t *testing.T) {
+	// alg=none must trigger the existing "no signature" warning, not the advisory warning.
+	// The advisory check runs first; "none" produces no advisory match, so the none-check fires.
+	token := makeUnsignedJWT(map[string]any{"alg": "none"}, map[string]any{})
+	result, err := DecodeToken(token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Warning == "" {
+		t.Error("expected warning for alg=none")
+	}
+	if !strings.Contains(result.Warning, "no cryptographic signature") {
+		t.Errorf("alg=none warning should mention 'no cryptographic signature', got %q", result.Warning)
+	}
+	if strings.Contains(result.Warning, "NSA") {
+		t.Errorf("alg=none warning must not mention the NSA advisory, got %q", result.Warning)
+	}
+}
+
+// --- advisory warning via VerifyToken (full token path) ---
+
+func TestVerifyToken_ES256_ProducesAdvisoryWarning(t *testing.T) {
+	// makeSignedJWT generates ES256 -- the advisory warning must come through
+	// the full-token path in algAdvisoryWarning.
+	tokenStr, pubKeyPEM := makeSignedJWT(t)
+	result, err := VerifyToken(context.Background(), tokenStr, "", pubKeyPEM, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !result.Valid {
+		t.Fatalf("expected valid=true, error=%q", result.Error)
+	}
+	if result.Warning == "" {
+		t.Error("VerifyToken: expected advisory warning for ES256 token")
+	}
+	if !strings.Contains(result.Warning, "P-256") {
+		t.Errorf("VerifyToken ES256 warning should mention P-256, got %q", result.Warning)
 	}
 }
