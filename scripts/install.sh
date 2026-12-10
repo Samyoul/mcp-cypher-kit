@@ -210,7 +210,17 @@ else
     "mcpServers_object"
 fi
 
-detect_agent "Claude Code" "~/.claude/settings.json"              "mcpServers_object"
+if command -v claude &>/dev/null; then
+  ok "Found: Claude Code"
+  log "       (claude CLI)"
+  DETECTED_AGENTS+=("Claude Code||claude_code")
+elif [[ -f "${HOME}/.claude/settings.json" ]]; then
+  ok "Found: Claude Code (no claude CLI, patching settings.json)"
+  log "       ${HOME}/.claude/settings.json"
+  DETECTED_AGENTS+=("Claude Code|${HOME}/.claude/settings.json|mcpServers_object")
+else
+  log "Not found: Claude Code"
+fi
 detect_agent "Cursor"     "~/.cursor/mcp.json"                  "mcpServers_object"
 detect_agent "Windsurf"   "~/.codeium/windsurf/mcp_config.json" "mcpServers_object"
 detect_agent "Zed"        "~/.config/zed/settings.json"         "zed_context_servers"
@@ -260,6 +270,35 @@ with open(path, "w") as f:
 PYEOF
   }
 
+  configure_claude_code() {
+    local binary_path="$1"
+    # Remove from claude mcp add registry (idempotent)
+    claude mcp remove "mcp-cypher-kit" -s user 2>/dev/null || true
+    # Clean up legacy settings.json entry if present
+    local settings="${HOME}/.claude/settings.json"
+    if [[ -f "$settings" ]]; then
+      python3 - "$settings" <<'PYEOF'
+import json, sys
+path = sys.argv[1]
+try:
+    with open(path) as f:
+        cfg = json.load(f)
+except (json.JSONDecodeError, ValueError):
+    sys.exit(0)
+servers = cfg.get("mcpServers", {})
+if "mcp-cypher-kit" not in servers:
+    sys.exit(0)
+del servers["mcp-cypher-kit"]
+if not servers:
+    cfg.pop("mcpServers", None)
+with open(path, "w") as f:
+    json.dump(cfg, f, indent=2)
+    f.write("\n")
+PYEOF
+    fi
+    claude mcp add "mcp-cypher-kit" "$binary_path" -s user
+  }
+
   patch_mcpservers_array() {
     python3 - "$1" "$BINARY_PATH" <<'PYEOF'
 import json, sys
@@ -281,8 +320,11 @@ PYEOF
   for entry in "${DETECTED_AGENTS[@]}"; do
     IFS='|' read -r name config schema <<< "$entry"
     log "Patching ${name}..."
-    run cp "$config" "${config}.bak"
+    if [[ -n "$config" ]]; then
+      run cp "$config" "${config}.bak"
+    fi
     case "$schema" in
+      claude_code)         run configure_claude_code "$BINARY_PATH" ;;
       mcpServers_object)   run patch_mcpservers_object "$config" ;;
       zed_context_servers) run patch_zed_context_servers "$config" ;;
       mcpServers_array)    run patch_mcpservers_array "$config" ;;
